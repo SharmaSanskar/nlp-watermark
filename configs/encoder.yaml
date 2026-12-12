@@ -1,0 +1,14 @@
+# Approach 1 (fine-tuned encoder)
+models:
+  code: microsoft/codebert-base
+  json: microsoft/codebert-base
+  code+json: microsoft/codebert-base
+  prose: microsoft/deberta-v3-base
+max_length: 512
+lr: 2.0e-5
+batch_size: 16
+epochs: 3
+warmup_frac: 0.1
+patience: 1
+max_train_examples: null  # set to subsample
+seed: 0

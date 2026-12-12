@@ -1,0 +1,37 @@
+# generation sweep. per prompt: (deltas + gamma_check) x keys x samples x 2 (wm + unwm twin)
+models:
+  code: Qwen/Qwen2.5-Coder-1.5B-Instruct
+  json: Qwen/Qwen2.5-Coder-1.5B-Instruct
+  prose: Qwen/Qwen2.5-1.5B-Instruct
+
+grid:
+  gamma: 0.25
+  deltas: [0.5, 1.0, 2.0, 4.0]
+  gamma_check: [[2.0, 0.5]]   # one extra point to check gamma = 0.5
+  keys: [1, 2, 3, 4, 5]
+  samples: 1
+
+sampling:
+  temperature: 1.0
+  top_p: 0.95
+
+max_new_tokens:
+  code: 256
+  json: 256
+  prose: 200
+
+batch_size: 32          # use ~16 on the mac
+
+json:
+  n_schemas: 200
+  max_schema_chars: 2500
+  seed: 0
+  min_valid_rate: 0.5   # drop schemas the model fails on even without watermark
+
+# keys 4 and 5 are never trained on
+splits:
+  train_keys: [1, 2, 3]
+  heldout_keys: [4, 5]
+  val_frac: 0.15
+  test_frac: 0.15
+  seed: 0

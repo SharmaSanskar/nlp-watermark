@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+logs/
+
+# data and model outputs (too big for git)
+data/raw/*
+data/generated/*
+data/features/*
+!data/*/.gitkeep
+checkpoints/
+*.pt
+
+# notes / study material (ai_usage.md is part of the submission)
+docs/*
+!docs/ai_usage.md
+CLAUDE.md
+.claude/

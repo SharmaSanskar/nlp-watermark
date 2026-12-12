@@ -1,0 +1,25 @@
+# Approach 2 (TokenScorer)
+model:
+  d_model: 128
+  n_layers: 2
+  n_heads: 4
+  ff_dim: 256
+  dropout: 0.1
+  type_dim: 16
+lr: 1.0e-3
+batch_size: 64
+epochs: 30
+patience: 4
+seed: 0
+
+# small search, picked on val AUC
+search:
+  d_model: [64, 128, 256]
+  n_layers: [2, 3]
+
+# feature ablation, drop one at a time
+variants:
+  full: [entropy, logprob, green, position, top5_mass, token_type]
+  no_green: [entropy, logprob, position, top5_mass, token_type]
+  no_entropy: [logprob, green, position, top5_mass, token_type]
+  no_token_type: [entropy, logprob, green, position, top5_mass]
