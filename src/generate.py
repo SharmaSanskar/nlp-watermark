@@ -7,6 +7,7 @@ from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, LogitsProcessorList
 
 from src.prompts import load_prompts
+from src.splits import prompt_parts
 from src.utils import GENERATED, read_jsonl, write_jsonl
 from src.watermark import KGWLogitsProcessor, WatermarkConfig, detect_ids
 
@@ -85,7 +86,8 @@ def strengths(grid):
 def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
     # Each watermarked output gets an unwatermarked twin with the same labels (delta, gamma, key)
     # so the splits keep them together. Results are appended as we go, so a killed job can resume.
-    prompts = load_prompts(domain, cfg)[shard::num_shards][:limit]
+    all_prompts = load_prompts(domain, cfg)
+    prompts = all_prompts[shard::num_shards][:limit]
     out_path = GENERATED / f"{domain}.shard{shard}.jsonl"
     done = {r["id"] for r in read_jsonl(out_path)} if out_path.exists() else set()
 
@@ -93,9 +95,17 @@ def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
     configs = [(delta, gamma, key, sample, wm)
                for (delta, gamma), key, sample, wm in itertools.product(
                    strengths(grid), grid["keys"], range(grid["samples"]), [True, False])]
-    total = len(prompts) * len(configs)
-    print(f"{domain} shard {shard}/{num_shards}: {len(prompts)} prompts x {len(configs)} configs "
-          f"= {total} generations, {len(done)} already done")
+    # held-out keys are only ever used on test prompts, so skip them everywhere else.
+    # The split is computed from the full prompt list, same as make_splits does later.
+    sp = cfg["splits"]
+    part = prompt_parts([p["prompt_id"] for p in all_prompts], sp["val_frac"], sp["test_frac"], sp["seed"])
+
+    def needed(p, key):
+        return key not in sp["heldout_keys"] or part[p["prompt_id"]] == "test"
+
+    total = sum(needed(p, c[2]) for p in prompts for c in configs)
+    print(f"{domain} shard {shard}/{num_shards}: {len(prompts)} prompts, "
+          f"{total} generations, {len(done)} already done")
     if len(done) >= total:
         return
 
@@ -106,8 +116,8 @@ def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
 
     for delta, gamma, key, sample, watermarked in configs:
         wm = WatermarkConfig(key=key, gamma=gamma, delta=delta, vocab_size=vocab_size)
-        todo = [p for p in prompts
-                if record_id(p["prompt_id"], delta, gamma, key, sample, watermarked) not in done]
+        todo = [p for p in prompts if needed(p, key)
+                and record_id(p["prompt_id"], delta, gamma, key, sample, watermarked) not in done]
         for i in range(0, len(todo), bs):
             batch = todo[i:i + bs]
             ids = [record_id(p["prompt_id"], delta, gamma, key, sample, watermarked) for p in batch]

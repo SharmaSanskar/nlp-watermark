@@ -2,15 +2,22 @@ import random
 from collections import defaultdict
 
 
-def make_splits(meta, train_keys, heldout_keys, val_frac=0.15, test_frac=0.15, seed=0):
-    """Split by prompt (train/val/test). Held-out keys only go into test_heldout, and only for
-    test prompts. A wm output and its twin always end up in the same split."""
-    prompts = sorted({m["prompt_id"] for m in meta})
+def prompt_parts(prompt_ids, val_frac=0.15, test_frac=0.15, seed=0):
+    # prompt_id -> "train" / "val" / "test". The sweep uses this too, so it only
+    # generates held-out keys for test prompts.
+    prompts = sorted(set(prompt_ids))
     random.Random(seed).shuffle(prompts)
     n_test, n_val = round(len(prompts) * test_frac), round(len(prompts) * val_frac)
     part = {p: "test" for p in prompts[:n_test]}
     part.update({p: "val" for p in prompts[n_test:n_test + n_val]})
     part.update({p: "train" for p in prompts[n_test + n_val:]})
+    return part
+
+
+def make_splits(meta, train_keys, heldout_keys, val_frac=0.15, test_frac=0.15, seed=0):
+    """Split by prompt (train/val/test). Held-out keys only go into test_heldout, and only for
+    test prompts. A wm output and its twin always end up in the same split."""
+    part = prompt_parts([m["prompt_id"] for m in meta], val_frac, test_frac, seed)
 
     splits = {"train": [], "val": [], "test": [], "test_heldout": []}
     for i, m in enumerate(meta):

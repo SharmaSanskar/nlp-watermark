@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from src.metrics import auc, threshold_at_fpr, tpr_at_fpr
-from src.splits import check_splits, make_splits
+from src.splits import check_splits, make_splits, prompt_parts
 
 CFG = dict(train_keys=[1, 2, 3], heldout_keys=[4, 5], val_frac=0.2, test_frac=0.2, seed=0)
 
@@ -62,3 +62,16 @@ def test_sweep_strengths_main_gamma_plus_check():
     from src.generate import strengths
     grid = {"gamma": 0.25, "deltas": [0.5, 1.0, 2.0, 4.0], "gamma_check": [[2.0, 0.5]]}
     assert strengths(grid) == [(0.5, 0.25), (1.0, 0.25), (2.0, 0.25), (4.0, 0.25), (2.0, 0.5)]
+
+
+def test_sweep_only_generates_heldout_keys_for_test_prompts():
+    # the sweep skips held-out keys on train/val prompts; make_splits should still
+    # pick the same test prompts and use every record that was generated
+    full = fake_meta()
+    part = prompt_parts([m["prompt_id"] for m in full], CFG["val_frac"], CFG["test_frac"], CFG["seed"])
+    sweep = [m for m in full if m["key"] not in CFG["heldout_keys"] or part[m["prompt_id"]] == "test"]
+    a, b = make_splits(full, **CFG), make_splits(sweep, **CFG)
+    for name in a:
+        assert {full[i]["prompt_id"] for i in a[name]} == {sweep[i]["prompt_id"] for i in b[name]}
+        assert len(a[name]) == len(b[name])
+    assert sum(len(v) for v in b.values()) == len(sweep)
