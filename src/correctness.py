@@ -1,5 +1,6 @@
 # pass@1 for code, schema validity for JSON, and the correctness-vs-delta summary
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,10 +38,14 @@ def run_program(source, timeout=10.0):
     # separate python process (-I = isolated mode) in a temp dir, returns pass / fail / timeout
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "program.py"
-        path.write_text(NO_NETWORK + source)
+        path.write_text(NO_NETWORK + source, encoding="utf-8")
+        env = {"PATH": "/usr/bin:/bin"}
+        if os.name == "nt":  # python won't start on windows without SYSTEMROOT
+            env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ["SYSTEMROOT"]}
         try:
-            proc = subprocess.run([sys.executable, "-I", str(path)], cwd=tmp, timeout=timeout,
-                                  capture_output=True, env={"PATH": "/usr/bin:/bin"})
+            # -X utf8 so printing non-ascii doesn't crash the program on windows
+            proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(path)], cwd=tmp,
+                                  timeout=timeout, capture_output=True, env=env)
         except subprocess.TimeoutExpired:
             return "timeout"
     return "pass" if proc.returncode == 0 else "fail"

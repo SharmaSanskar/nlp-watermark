@@ -37,7 +37,7 @@ def grouped_bars(ax, groups: dict, series: list):
 
 def figures(domain):
     ev_path = RESULTS / f"eval_{domain}.json"
-    ev = json.loads(ev_path.read_text()) if ev_path.exists() else None
+    ev = json.loads(ev_path.read_text(encoding="utf-8")) if ev_path.exists() else None
     corr = RESULTS / "correctness_summary.csv"
 
     # watermark tax: correctness vs delta with KGW AUC on a second axis
@@ -125,7 +125,7 @@ def figures(domain):
 
     abl_path = RESULTS / f"ablations_{domain}.json"
     if abl_path.exists():
-        rows = json.loads(abl_path.read_text())["ablation"]
+        rows = json.loads(abl_path.read_text(encoding="utf-8"))["ablation"]
         groups = {}
         for r in rows:
             groups.setdefault(r["variant"], {})[r["arch"]] = r["val_auc"]

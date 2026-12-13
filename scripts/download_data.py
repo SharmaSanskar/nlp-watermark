@@ -19,7 +19,7 @@ JSB_SUBSETS = [
 
 def write_jsonl(path, rows):
     n = 0
-    with path.open("w") as f:
+    with path.open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r) + "\n")
             n += 1

@@ -101,6 +101,18 @@ def by_length(idx, with_ci=False):
             for name, (lo, hi) in buckets.items()}
 
 
+# sanity check for the length shortcut (position is j/T, so the scorer can see length):
+# how well does output length alone separate wm from unwm? direction picked on val
+sign = 1.0 if auc(y[val], lengths[val].astype(float)) >= 0.5 else -1.0
+len_score = sign * lengths.astype(float)
+results["length_only"] = {
+    "direction": "longer = wm" if sign > 0 else "shorter = wm",
+    "mean_len_wm": float(lengths[test][y[test] == 1].mean()),
+    "mean_len_unwm": float(lengths[test][y[test] == 0].mean()),
+    **summary(y[test], len_score[test], threshold_at_fpr(len_score[val][y[val] == 0], 0.01), True)}
+print(f"length-only baseline: AUC {results['length_only']['auc']:.3f} "
+      f"(mean length wm {results['length_only']['mean_len_wm']:.0f}, unwm {results['length_only']['mean_len_unwm']:.0f})")
+
 results["by_delta"] = by_strength(test)
 results["by_length"] = by_length(test, with_ci=True)
 results["by_delta_length"] = {}

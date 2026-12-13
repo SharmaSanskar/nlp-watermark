@@ -13,7 +13,7 @@ CHECKPOINTS = ROOT / "checkpoints"
 
 def read_jsonl(path):
     rows = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             try:
                 rows.append(json.loads(line))
@@ -24,13 +24,13 @@ def read_jsonl(path):
 
 def write_jsonl(path, rows, append=False):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a" if append else "w") as f:
+    with open(path, "a" if append else "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r) + "\n")
 
 
 def load_config(name):
-    return yaml.safe_load((ROOT / "configs" / name).read_text())
+    return yaml.safe_load((ROOT / "configs" / name).read_text(encoding="utf-8"))
 
 
 def load_generated(domain):
