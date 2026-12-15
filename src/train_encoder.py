@@ -67,7 +67,7 @@ def train(domain, cfg, split_cfg, sanity=False):
 
     name = cfg["models"][domain]
     tokenizer = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2).to(device)
+    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2, use_kernels=False).to(device)
 
     def collate(batch):
         enc = tokenizer([r["completion_text"] for r in batch], truncation=True,

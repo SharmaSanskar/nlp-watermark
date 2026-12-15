@@ -58,7 +58,7 @@ def tune_entropy_alpha(data, idx, grid=(0.5, 1.0, 2.0, 4.0)):
 
 def encoder_scores(checkpoint_dir, records, max_length=512):
     tok = AutoTokenizer.from_pretrained(checkpoint_dir)
-    model = AutoModelForSequenceClassification.from_pretrained(checkpoint_dir).to(pick_device())
+    model = AutoModelForSequenceClassification.from_pretrained(checkpoint_dir, use_kernels=False).to(pick_device())
     return encoder_predict(model, tok, [r["completion_text"] for r in records], max_length)
 
 
