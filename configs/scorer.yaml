@@ -23,3 +23,5 @@ variants:
   no_green: [entropy, logprob, position, top5_mass, token_type]
   no_entropy: [logprob, green, position, top5_mass, token_type]
   no_token_type: [entropy, logprob, green, position, top5_mass]
+  # does dropping logprob trade some AUC for robustness? (human text, attacks)
+  no_logprob: [entropy, green, position, top5_mass, token_type]
