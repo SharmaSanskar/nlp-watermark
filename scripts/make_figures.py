@@ -8,6 +8,7 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score, roc_curve
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -135,9 +136,65 @@ def figures(domain):
         save(fig, f"ablation_{domain}")
 
 
+MAIN = ["kgw", "sweet", "entropy_weighted", "scorer_transformer", "encoder"]
+
+
+def score_figures(domain):
+    # figures that need the per-record scores from evaluate.py (results/scores_{domain}.npz)
+    path = RESULTS / f"scores_{domain}.npz"
+    if not path.exists():
+        return
+    z = np.load(path)
+    y, split = z["main/labels"], z["main/split"]
+    dets = [d for d in MAIN if f"main/{d}" in z.files]
+    m = split == "test_heldout"
+
+    # roc with log x axis, so the low false alarm part is readable
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    for d in dets:
+        fpr, tpr, _ = roc_curve(y[m], z[f"main/{d}"][m])
+        ax.plot(fpr, tpr, label=f"{d} (AUC {roc_auc_score(y[m], z[f'main/{d}'][m]):.2f})")
+    ax.plot([1e-3, 1], [1e-3, 1], "k:", lw=0.8)
+    ax.axvline(0.01, color="gray", lw=0.8, ls="--")
+    ax.set_xscale("log")
+    ax.set(xlim=(1e-3, 1), ylim=(0, 1.01), xlabel="false positive rate (log)", ylabel="true positive rate",
+           title=f"ROC, unseen keys ({domain})")
+    ax.legend(fontsize=8)
+    save(fig, f"roc_{domain}")
+
+    # tpr at a few fpr levels, thresholds from validation negatives
+    neg_val = (split == "val") & (y == 0)
+    groups = {}
+    for d in dets:
+        s = z[f"main/{d}"]
+        groups[d] = {f"{lvl:.1%} FPR": float((s[m & (y == 1)] > np.quantile(s[neg_val], 1 - lvl)).mean())
+                     for lvl in (0.001, 0.01, 0.05)}
+    fig, ax = plt.subplots(figsize=(7, 4))
+    grouped_bars(ax, groups, list(next(iter(groups.values()))))
+    ax.set(ylabel="true positive rate", ylim=(0, 1.01), title=f"Detection at fixed false positive rates ({domain})")
+    save(fig, f"tpr_at_fpr_{domain}")
+
+    # auc per delta (main gamma only)
+    t = split == "test"
+    deltas = sorted(set(z["main/delta"][t & (y == 1)].tolist()))
+    fig, ax = plt.subplots(figsize=(6, 4))
+    for d in dets:
+        s = z[f"main/{d}"]
+        aucs = []
+        for dl in deltas:
+            # each watermarked output vs its twins at the same setting
+            k = t & (z["main/gamma"] == 0.25) & (z["main/delta"] == dl)
+            aucs.append(roc_auc_score(y[k], s[k]) if len(set(y[k].tolist())) == 2 else np.nan)
+        ax.plot(deltas, aucs, "o-", label=d)
+    ax.set(xlabel="δ (γ = 0.25)", ylabel="AUC", ylim=(0.45, 1.01), title=f"AUC by watermark strength ({domain})")
+    ax.legend(fontsize=8)
+    save(fig, f"auc_by_delta_{domain}")
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--domains", nargs="+", default=["code", "json"])
 args = ap.parse_args()
 FIG.mkdir(parents=True, exist_ok=True)
 for domain in args.domains:
     figures(domain)
+    score_figures(domain)

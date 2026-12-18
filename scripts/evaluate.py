@@ -2,6 +2,7 @@
 #   python scripts/evaluate.py --domain code
 # uses whatever checkpoints / eval sets exist and skips the rest.
 # thresholds (1% FPR) are picked on validation and then used unchanged everywhere else.
+# also saves every detector's score per record to results/scores_{domain}.npz (for make_tables.py)
 import argparse
 import json
 import sys
@@ -38,6 +39,7 @@ encoders = {"encoder": CHECKPOINTS / f"encoder_{domain}"}
 if domain in ("code", "json"):
     encoders["encoder_pooled"] = CHECKPOINTS / "encoder_code+json"
 scorers = {arch: CHECKPOINTS / f"scorer_{domain}_{arch}_full.pt" for arch in ("transformer", "mlp")}
+scorers["transformer_no_logprob"] = CHECKPOINTS / f"scorer_{domain}_transformer_no_logprob.pt"
 
 
 def score_all(records, data):
@@ -54,6 +56,16 @@ def score_all(records, data):
             scores[f"scorer_{arch}"], ts = detectors.scorer_scores(path, data)
             token_scores = ts if arch == "transformer" else token_scores
     return scores, token_scores
+
+
+saved = {}  # everything that goes into scores_{domain}.npz
+
+
+def save_scores(prefix, scores, **extra):
+    for d, s in scores.items():
+        saved[f"{prefix}/{d}"] = np.asarray(s, dtype=np.float32)
+    for k, v in extra.items():
+        saved[f"{prefix}/{k}"] = np.asarray(v)
 
 
 def summary(labels, s, threshold, with_ci=False):
@@ -113,6 +125,14 @@ results["length_only"] = {
 print(f"length-only baseline: AUC {results['length_only']['auc']:.3f} "
       f"(mean length wm {results['length_only']['mean_len_wm']:.0f}, unwm {results['length_only']['mean_len_unwm']:.0f})")
 
+split_name = np.full(len(y), "", dtype=object)
+for k, idx in splits.items():
+    split_name[idx] = k
+save_scores("main", scores, labels=y, split=split_name.astype(str), delta=deltas, gamma=gammas,
+            length=lengths, key=np.array([m["key"] for m in main["meta"]]), length_only=len_score,
+            prompt=np.array([m["prompt_id"] for m in main["meta"]]),
+            **{f"threshold/{d}": t for d, t in thresholds.items()})
+
 results["by_delta"] = by_strength(test)
 results["by_length"] = by_length(test, with_ci=True)
 results["by_delta_length"] = {}
@@ -134,6 +154,7 @@ for other in ("code", "json", "prose"):
         continue
     s, _ = detectors.scorer_scores(path, main)
     t = threshold_at_fpr(s[val][y[val] == 0], 0.01)
+    save_scores("cross", {f"trained_on_{other}": s})
     results["cross_domain"][f"trained_on_{other}"] = summary(y[test], s[test], t, True)
     print(f"scorer trained on {other}: AUC on {domain} test {results['cross_domain'][f'trained_on_{other}']['auc']:.3f}")
 
@@ -152,6 +173,7 @@ def eval_set(name):
 if (GENERATED / "eval" / f"human_{domain}.jsonl").exists():
     rows, data = eval_set(f"human_{domain}")
     s_human, _ = score_all(rows, data)
+    save_scores("human", s_human)
     results["human_fpr"] = {d: {"human_fpr": float((s > thresholds[d]).mean()),
                                 "model_unwm_test_fpr": float((scores[d][test][y[test] == 0] > thresholds[d]).mean()),
                                 "n_human": len(s)} for d, s in s_human.items()}
@@ -167,6 +189,7 @@ for path in sorted((GENERATED / "eval").glob(f"attack_*_{domain}.jsonl")):
     src = np.array([row_of[r["source_id"]] for r in rows])
     labels = np.array([int(r["watermarked"]) for r in rows])
     s_att, _ = score_all(rows, data)
+    save_scores(path.stem, s_att, source_row=src, labels=labels, semantics_ok=keep)
     results["attacks"][path.stem] = {
         "n_records": len(rows), "semantics_preserved": float(keep.mean()),
         **{d: {"clean": summary(labels[keep], scores[d][src[keep]], thresholds[d]),
@@ -209,6 +232,7 @@ if token_scores is not None:
 
 RESULTS.mkdir(exist_ok=True)
 (RESULTS / f"eval_{domain}.json").write_text(json.dumps(results, indent=2))
+np.savez_compressed(RESULTS / f"scores_{domain}.npz", **saved)
 for d in scores:
     kg = results["key_generalization"][d]
     print(f"{d:<20} AUC seen {kg['seen']['auc']:.3f}  held-out {kg['heldout']['auc']:.3f}  "
