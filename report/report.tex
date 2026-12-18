@@ -36,22 +36,21 @@
 
 \noindent\textit{Sanskar Sharma}
 \begin{itemize}
-\item Data pipeline: prompt loading for HumanEval, MBPP, JSONSchemaBench and C4
-  (\texttt{download\_data.py}, \texttt{prompts.py}) and the by-prompt/key splits (\texttt{splits.py}).
-\item KGW watermark (green list, logits processor, z-score) and the generation sweep on the NEU
-  cluster (\texttt{src/watermark/}, \texttt{generate.py}).
-\item Correctness checks: sandboxed pass@1 and JSON schema validity (\texttt{correctness.py}).
-\item Approach~1: fine-tuning CodeBERT and DeBERTa-v3 (\texttt{train\_encoder.py}).
-\item Final metrics (TPR at fixed FPR, bootstrap tests, human-code fix), tables and the demo notebook.
+\item Collected and prepared the prompts from HumanEval, MBPP, JSONSchemaBench and C4, and set up
+  the train/validation/test splits.
+\item Implemented the KGW watermark and ran the generation sweep on the NEU cluster.
+\item Built the correctness checks (pass@1 for code, schema validity for JSON).
+\item Built Approach~1: fine-tuned CodeBERT and DeBERTa-v3 classifiers.
+\item Added the final metrics (TPR at fixed FPR, bootstrap tests), fixed the human-code test, and
+  made the results tables and the demo notebook.
 \end{itemize}
 \noindent\textit{Vishal Rajpurohit}
 \begin{itemize}
-\item Per-token feature extraction and token typing (\texttt{features.py}).
-\item Approach~2: the TokenScorer and its MLP variant, training loop (\texttt{model.py},
-  \texttt{train\_scorer.py}), size search and feature ablations.
-\item Attacks and the human-text evaluation sets (\texttt{attacks.py}, \texttt{make\_eval\_sets.py}).
-\item Full training and evaluation run, cross-domain tests and figures (\texttt{evaluate.py},
-  \texttt{make\_figures.py}).
+\item Built the per-token feature extraction and token typing.
+\item Built Approach~2: the TokenScorer and its MLP variant, the training loop, the size search
+  and the feature ablations.
+\item Made the attacks and the human-text evaluation sets.
+\item Ran the full training and evaluation, the cross-domain tests and the figures.
 \end{itemize}
 \noindent Both members worked on the analysis, the presentation and this report.
 \par\endgroup
