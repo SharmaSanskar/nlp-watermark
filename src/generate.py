@@ -1,4 +1,4 @@
-# model loading, batched sampling and the generation sweep
+"""Model loading, batched sampling and the generation sweep."""
 import itertools
 import zlib
 
@@ -24,6 +24,7 @@ def pick_device():
 
 
 def load_model(name):
+    """Load a causal LM and its tokenizer on the best available device."""
     device = pick_device()
     dtype = torch.float32 if device.type == "cpu" else torch.float16
     tokenizer = AutoTokenizer.from_pretrained(name)
@@ -35,6 +36,7 @@ def load_model(name):
 
 
 def chat_prompt(tokenizer, user_message):
+    """Wrap a user message in the model's chat template."""
     msgs = [{"role": "user", "content": user_message}]
     return tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
@@ -74,18 +76,22 @@ def generate_batch(model, tokenizer, prompts, wm, max_new_tokens, temperature=1.
 
 
 def record_id(prompt_id, delta, gamma, key, sample, watermarked):
+    """Unique id for one generation. Also how a resumed sweep knows what's done."""
     return (f"{prompt_id.replace('/', '_')}_d{delta}_g{gamma}_k{key}_s{sample}_"
             f"{'wm' if watermarked else 'nw'}")
 
 
 def strengths(grid):
-    # every delta at the main gamma, plus the extra (delta, gamma) pairs
+    """Every delta at the main gamma, plus the extra (delta, gamma) pairs."""
     return [(d, grid["gamma"]) for d in grid["deltas"]] + [tuple(p) for p in grid.get("gamma_check", [])]
 
 
 def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
-    # Each watermarked output gets an unwatermarked twin with the same labels (delta, gamma, key)
-    # so the splits keep them together. Results are appended as we go, so a killed job can resume.
+    """Generate every (prompt, delta, gamma, key, sample) for one shard, wm and unwm.
+
+    Each watermarked output gets an unwatermarked twin with the same labels (delta, gamma, key)
+    so the splits keep them together. Results are appended as we go, so a killed job can resume.
+    """
     all_prompts = load_prompts(domain, cfg)
     prompts = all_prompts[shard::num_shards][:limit]
     out_path = GENERATED / f"{domain}.shard{shard}.jsonl"
@@ -121,6 +127,7 @@ def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
         for i in range(0, len(todo), bs):
             batch = todo[i:i + bs]
             ids = [record_id(p["prompt_id"], delta, gamma, key, sample, watermarked) for p in batch]
+            # seed from the record id so a resumed run samples the same thing
             outs = generate_batch(
                 model, tok, [chat_prompt(tok, p["prompt_text"]) for p in batch],
                 wm if watermarked else None, max_new_tokens=cfg["max_new_tokens"][domain],

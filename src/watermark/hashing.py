@@ -1,3 +1,4 @@
+"""KGW green list: which token ids are green for a given key and previous token."""
 from functools import lru_cache
 import hashlib
 

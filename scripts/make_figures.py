@@ -1,5 +1,6 @@
-# plots from the results/ files, skips anything that's missing
-#   python scripts/make_figures.py --domains code json prose
+"""plots from the results/ files, skips anything that's missing
+  python scripts/make_figures.py --domains code json prose
+"""
 import argparse
 import json
 import sys
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score, roc_curve
 
-matplotlib.use("Agg")
+matplotlib.use("Agg")  # no display on the cluster
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +21,7 @@ FIG = RESULTS / "figures"
 
 
 def save(fig, name):
+    """Save to results/figures/{name}.png and close the figure."""
     fig.tight_layout()
     fig.savefig(FIG / f"{name}.png", dpi=150)
     plt.close(fig)
@@ -27,7 +29,7 @@ def save(fig, name):
 
 
 def grouped_bars(ax, groups: dict, series: list):
-    # groups = {label: {series: value}}
+    """Side-by-side bars, groups = {label: {series: value}}."""
     width = 0.8 / len(series)
     for k, name in enumerate(series):
         ax.bar(np.arange(len(groups)) + k * width, [g.get(name, np.nan) for g in groups.values()],
@@ -37,6 +39,7 @@ def grouped_bars(ax, groups: dict, series: list):
 
 
 def figures(domain):
+    """Figures built from eval_{domain}.json, the correctness summary and the ablations json."""
     ev_path = RESULTS / f"eval_{domain}.json"
     ev = json.loads(ev_path.read_text(encoding="utf-8")) if ev_path.exists() else None
     corr = RESULTS / "correctness_summary.csv"
@@ -61,6 +64,7 @@ def figures(domain):
         save(fig, f"watermark_tax_{domain}")
 
     if ev:
+        # auc per length bucket, one line per detector
         fig, ax = plt.subplots(figsize=(6, 4))
         buckets = list(ev["by_length"])
         for d in ev["detectors"]:
@@ -106,6 +110,7 @@ def figures(domain):
         if "learned_vs_fixed_weighting" in ev:
             lv = ev["learned_vs_fixed_weighting"]
             x = [b["entropy_mean"] for b in lv["bins"]]
+            # both curves scaled to max 1, only the shape is compared
             norm = lambda v: np.array(v) / (np.abs(v).max() or 1)
             fig, ax = plt.subplots(figsize=(6, 4))
             ax.plot(x, norm([b["learned_weight"] for b in lv["bins"]]), "o-", label="learned (transformer)")
@@ -136,11 +141,12 @@ def figures(domain):
         save(fig, f"ablation_{domain}")
 
 
+# detectors shown in the score-based figures
 MAIN = ["kgw", "sweet", "entropy_weighted", "scorer_transformer", "encoder"]
 
 
 def score_figures(domain):
-    # figures that need the per-record scores from evaluate.py (results/scores_{domain}.npz)
+    """Figures that need the per-record scores from evaluate.py (results/scores_{domain}.npz)."""
     path = RESULTS / f"scores_{domain}.npz"
     if not path.exists():
         return

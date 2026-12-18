@@ -1,4 +1,7 @@
-# labels: 1 = watermarked, higher score = more likely watermarked
+"""Detection metrics: AUC, TPR at a fixed FPR and a bootstrap CI for AUC.
+
+labels: 1 = watermarked, higher score = more likely watermarked.
+"""
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
@@ -23,7 +26,7 @@ def tpr_at_fpr(labels, scores, fpr=0.01, threshold=None):
 
 
 def auc_ci(labels, scores, n=1000, seed=0):
-    # 95% bootstrap CI
+    """95% bootstrap CI for the AUC."""
     labels, scores = np.asarray(labels), np.asarray(scores)
     rng = np.random.default_rng(seed)
     values = []

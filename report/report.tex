@@ -1,0 +1,789 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.75in,columnsep=0.28in]{geometry}
+\usepackage{times}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{../results/figures/}}
+\setlist{nosep,leftmargin=*}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=flexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,xleftmargin=2pt,xrightmargin=2pt}
+\newcommand{\best}[1]{\textbf{#1}}
+
+\title{\vspace{-1.2em}\textbf{Trained vs.\ Statistical Detection of Watermarked Code, JSON, and Prose}}
+\author{Vishal Rajpurohit \qquad Sanskar Sharma\\[2pt]
+\small CS6120 Natural Language Processing, Team 116, Northeastern University}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begingroup\raggedright
+\noindent\textbf{Contributions.}
+
+\noindent\textit{Sanskar Sharma}
+\begin{itemize}
+\item Data pipeline: prompt loading for HumanEval, MBPP, JSONSchemaBench and C4
+  (\texttt{download\_data.py}, \texttt{prompts.py}) and the by-prompt/key splits (\texttt{splits.py}).
+\item KGW watermark (green list, logits processor, z-score) and the generation sweep on the NEU
+  cluster (\texttt{src/watermark/}, \texttt{generate.py}).
+\item Correctness checks: sandboxed pass@1 and JSON schema validity (\texttt{correctness.py}).
+\item Approach~1: fine-tuning CodeBERT and DeBERTa-v3 (\texttt{train\_encoder.py}).
+\item Final metrics (TPR at fixed FPR, bootstrap tests, human-code fix), tables and the demo notebook.
+\end{itemize}
+\noindent\textit{Vishal Rajpurohit}
+\begin{itemize}
+\item Per-token feature extraction and token typing (\texttt{features.py}).
+\item Approach~2: the TokenScorer and its MLP variant, training loop (\texttt{model.py},
+  \texttt{train\_scorer.py}), size search and feature ablations.
+\item Attacks and the human-text evaluation sets (\texttt{attacks.py}, \texttt{make\_eval\_sets.py}).
+\item Full training and evaluation run, cross-domain tests and figures (\texttt{evaluate.py},
+  \texttt{make\_figures.py}).
+\end{itemize}
+\noindent Both members worked on the analysis, the presentation and this report.
+\par\endgroup
+
+\begin{abstract}
+Watermarks like KGW~\cite{kirchenbauer2023watermark} work well on prose but get weak on code and
+JSON, where most tokens are forced by syntax and the generator has little freedom to pick
+``green'' tokens. We generate 36k watermarked and unwatermarked outputs from Qwen2.5-1.5B models
+for code, JSON and prose and compare three kinds of detectors: statistical tests (KGW, SWEET and an
+entropy-weighted z-score), a fine-tuned text classifier (CodeBERT/DeBERTa) that does not see the
+key, and a small transformer over per-token features (entropy, log-probability, green flag, token
+type). On keys never seen in training, the feature scorer gets the best AUC on code (0.818 vs 0.808
+for the entropy-weighted test and 0.722 for KGW) and the best TPR at 1\% FPR (0.478), but the gap to
+the entropy-weighted test is not significant on unseen keys. The text classifier is close to chance
+except at the strongest watermark. We also find that the scorer's log-probability feature makes it
+flag 72\% of human-written code and collapse under simple attacks like renaming variables; dropping
+that feature fixes both at a cost of about 0.05 AUC.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+
+LLMs now write a lot of code and structured data, and it is useful to know whether a given piece of
+text came from a specific model, for example for academic integrity or for tracing generated code.
+A watermark makes this possible by slightly changing how the model samples so that a detector with
+a secret key can later test for the pattern. The most common scheme, KGW~\cite{kirchenbauer2023watermark},
+splits the vocabulary into a ``green'' and ``red'' list at each step and adds a bias $\delta$ to
+green logits. Detection is a z-test on how many green tokens the text has.
+
+This works on prose, but code and JSON are a different story. Many tokens are basically fixed:
+after \texttt{def f(x)} the next token is almost always \texttt{:}, and JSON keys come from the
+schema. The bias cannot change these tokens, so they add noise to the count and the signal gets
+diluted. SWEET~\cite{lee2024sweet} handles this by only counting tokens where the model's entropy is
+high. Both of these are hand-designed rules, and our question was whether a model trained on the
+detection task can do better.
+
+\paragraph{Challenges.}
+(1) Low entropy: a lot of code tokens carry no watermark signal. (2) Short outputs: many MBPP
+solutions are under 50 tokens, which is too few for a z-test. (3) Generalization: a trained
+detector should work for keys it has not seen, otherwise it is just memorizing green lists.
+(4) False positives on human text, and robustness to edits that keep the program the same.
+
+\paragraph{Contributions.}
+\begin{itemize}
+\item A watermarked dataset of 36,010 outputs for code, JSON and prose with matched unwatermarked
+  twins, four watermark strengths, five keys and correctness labels (pass@1, schema validity).
+\item A comparison of statistical, text-only and feature-based detectors on held-out keys, using
+  AUC, TPR at fixed FPR, paired bootstrap tests, human false positives and attacks.
+\item A small transformer over per-token features that beats KGW by about 0.1 AUC on code and JSON
+  and matches the best fixed weighting, and an analysis showing which features it relies on.
+\item A failure analysis: the log-probability feature causes very high false positives on human
+  code and under simple attacks, and the text-only classifier mostly fails without the key.
+\end{itemize}
+
+%=====================================================================
+\section{Prior Work}
+
+\textbf{Watermarking.} Kirchenbauer et al.~\cite{kirchenbauer2023watermark} proposed the green/red
+list watermark (KGW) with a one-proportion z-test for detection. A follow-up~\cite{kirchenbauer2024reliability}
+studied how reliable it is under paraphrasing and human edits and found it holds up if enough
+tokens remain. Paraphrase attacks such as DIPPER~\cite{krishna2023paraphrasing} can still remove much
+of the signal for shorter texts.
+
+\textbf{Low-entropy text.} Lee et al.~\cite{lee2024sweet} showed KGW does poorly on code and
+proposed SWEET, which watermarks and detects only on high-entropy tokens. Lu et al.~\cite{lu2024ewd}
+proposed EWD, which weights each token by its entropy instead of using a hard cutoff. Our
+entropy-weighted baseline is close to this idea. Both methods use a fixed rule for which tokens
+matter, while we learn it.
+
+\textbf{Learned detectors.} Fine-tuned classifiers like RoBERTa detectors and zero-shot methods
+like DetectGPT~\cite{mitchell2023detectgpt} try to detect machine text without a watermark. We use
+the same idea as a baseline: CodeBERT~\cite{feng2020codebert} for code and JSON and
+DeBERTa-v3~\cite{he2023debertav3} for prose, fine-tuned on watermarked vs.\ unwatermarked text with no
+key.
+
+\textbf{Data.} Code prompts come from HumanEval~\cite{chen2021humaneval} and MBPP~\cite{austin2021mbpp},
+JSON prompts from JSONSchemaBench~\cite{geng2025jsonschemabench}, and prose prompts from
+C4~\cite{raffel2020t5}. Generation uses Qwen2.5-Coder-1.5B-Instruct~\cite{hui2024qwencoder} and
+Qwen2.5-1.5B-Instruct~\cite{qwen2024qwen25}.
+
+%=====================================================================
+\section{Methods}
+
+Figure~\ref{fig:pipeline} shows the pipeline. We generate outputs with and without the watermark,
+run one forward pass of the generator to get per-token features, and then compare the detectors on
+the same test sets.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,minimum height=1.1cm,text width=2.55cm,inner sep=3pt},
+  data/.style={box,fill=gray!10},
+  proc/.style={box,fill=blue!8},
+  det/.style={box,fill=green!10},
+  arr/.style={-{Stealth[length=2mm]},thick},
+  lab/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\node[data] (p) at (0,0) {Prompts\\\scriptsize HumanEval, MBPP,\\JSONSchemaBench, C4};
+\node[proc] (g) at (3.3,0) {Qwen2.5-1.5B\\+ KGW watermark\\\scriptsize key $k$, $\gamma$, $\delta$};
+\node[data] (o) at (6.6,0) {Outputs\\\scriptsize watermarked +\\unwatermarked twins};
+\node[proc,text width=4.0cm] (f) at (3.3,-2.0) {Per-token features\\\scriptsize Qwen forward pass: entropy, logprob,\\top-5 mass; green flag under $k$; type};
+\node[det] (s) at (0,-4.0) {\textbf{Statistical}\\\scriptsize KGW, SWEET,\\entropy-weighted $z$};
+\node[det] (a2) at (3.3,-4.0) {\textbf{Approach 2}\\\scriptsize TokenScorer\\(small transformer)};
+\node[det] (a1) at (6.6,-4.0) {\textbf{Approach 1}\\\scriptsize CodeBERT / DeBERTa\\fine-tuned, no key};
+\node[box,fill=orange!12,text width=9.2cm,minimum height=0.8cm] (e) at (3.3,-5.7)
+  {Evaluation: AUC, TPR at low FPR, unseen keys, human text, attacks};
+\draw[arr] (p) -- (g);
+\draw[arr] (g) -- (o);
+\draw[arr] ([xshift=-0.7cm]o.south) |- (f.east);
+\draw[arr] (f.west) -| (s.north);
+\draw[arr] (f) -- (a2);
+\draw[arr] ([xshift=0.7cm]o.south) -- node[lab,right=1pt]{text only} ([xshift=0.7cm]a1.north);
+\draw[arr] (s) -- (s|-e.north);
+\draw[arr] (a2) -- (e);
+\draw[arr] (a1) -- (a1|-e.north);
+\end{tikzpicture}}
+\caption{Pipeline. Statistical tests and the TokenScorer use the key (through the green flags) and
+the generator's distribution. The Approach~1 encoder only sees the text.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Watermark}
+We implement KGW with a context width of one token. For the previous token id $t_{i-1}$ we seed a
+random permutation of the vocabulary ($V=151{,}936$) with
+$\mathrm{sha256}(k{:}t_{i-1})$ and take the first $\gamma V$ ids as the green list $G_i$. Before
+sampling we add $\delta$ to the logits of green tokens. We use $\gamma=0.25$ and
+$\delta\in\{0.5,1,2,4\}$, plus one extra setting $\gamma=0.5,\delta=2$. Sampling uses temperature 1.0
+and top-$p$ 0.95, with up to 256 new tokens for code/JSON and 200 for prose.
+
+For every watermarked output we also generate an unwatermarked ``twin'' from the same prompt with the
+same labels ($k,\gamma,\delta$). The twin is scored under the same key, so a detector has to separate
+the pair using the watermark only and not the prompt or setting.
+
+\subsection{Statistical detectors}
+With $T$ scored tokens and $g_i\in\{0,1\}$ the green flag, KGW computes
+\begin{equation}
+z=\frac{\sum_i g_i-\gamma T}{\sqrt{T\gamma(1-\gamma)}}.
+\end{equation}
+\textbf{SWEET} computes the same $z$ but only over tokens whose entropy $H_i$ (from the generator)
+is above a threshold $\tau$. \textbf{Entropy-weighted z} uses weights $w_i=H_i^{\alpha}$:
+\begin{equation}
+z_w=\frac{\sum_i w_i(g_i-\gamma)}{\sqrt{\gamma(1-\gamma)\sum_i w_i^2}}.
+\end{equation}
+We tune $\tau$ on a grid from 0 to 3 and $\alpha$ on the validation set per domain. The chosen values
+are $\tau=0.4/0.6/1.0$ (code/JSON/prose) and $\alpha=1$ for all three.
+
+\subsection{Approach 1: text classifier}
+We fine-tune CodeBERT~\cite{feng2020codebert} on code, JSON and code+JSON together, and
+DeBERTa-v3-base~\cite{he2023debertav3} on prose, as binary classifiers on the raw output (max 512
+tokens). Training uses learning rate $2\times10^{-5}$, batch size 16, 3 epochs, 10\% warmup and fp32.
+This detector never sees the key, so it can only pick up side effects of the watermark on the text.
+As a sanity check we also trained it once with shuffled labels, which gave a validation AUC of 0.507.
+
+\subsection{Approach 2: TokenScorer}
+For each token we build a feature vector from one forward pass of the generator over prompt and
+output:
+\begin{itemize}
+\item \textbf{entropy} of the next-token distribution and \textbf{top-5 mass} (the probability of the five most likely tokens),
+\item \textbf{logprob} of the chosen token under the unbiased model,
+\item \textbf{green} flag under the key being tested,
+\item \textbf{position} $j/T$,
+\item \textbf{token type}: keyword, identifier, literal, string, punctuation or other, from Python's
+  \texttt{tokenize} for code and a small state machine for JSON (prose is all ``other'').
+\end{itemize}
+The numeric features are projected to $d$ dimensions and added to a token type embedding (16 dims)
+and a learned position embedding. A standard \texttt{TransformerEncoder} (4 heads, feed-forward
+256, dropout 0.1) mixes context between tokens, a linear head gives a score per token, and a masked
+mean turns these into one logit per output. We train with BCE, AdamW (lr $10^{-3}$), batch size 64,
+up to 30 epochs with early stopping (patience 4). We searched $d\in\{64,128,256\}$ and
+$\{2,3\}$ layers on validation; the chosen models are tiny: 134k parameters for code (64/2), 466k
+for JSON (128/3) and 184k for prose (64/3). We also train an MLP version with the same features but
+no attention, and ablations that drop one feature at a time.
+
+Because the green flag depends on the key, the scorer can in principle work on new keys. It cannot
+memorize green lists, since it only sees whether each token was green, not which token it was.
+
+\subsection{Evaluation}
+\textbf{Splits.} We split by prompt (70/15/15, seed 0) so no prompt appears in two splits. Keys 1--3
+are used for train, validation and the regular test set. Keys 4--5 are only generated for test
+prompts and give a second test set with unseen keys, which is our main result.
+
+\textbf{Metrics.} We report AUC with 95\% bootstrap CIs and TPR at 0.1\%, 1\% and 5\% FPR. The
+thresholds are picked on validation negatives, and we report the FPR they actually give on test. To
+compare two detectors we use a paired bootstrap over prompts (1,000 resamples) and give the AUC
+difference, its CI and a two-sided $p$-value. A ``length only'' detector (score = number of tokens)
+checks that nothing is leaking through output length.
+
+\textbf{Human text and attacks.} We score the human reference solutions for the 89 test code prompts
+and the original C4 continuations for the 45 test prose prompts under all 10 key/$\gamma$ settings
+(890 and 450 texts) and report the FPR at the 1\% threshold. For attacks we rename variables,
+reformat with \texttt{black}, strip comments and add comments for code, and reorder keys and change
+whitespace for JSON. We re-ran the tests or the schema check after every attack and all attacked
+outputs kept their meaning.
+
+%=====================================================================
+\section{Dataset}
+
+Table~\ref{tab:data} lists the sources. JSON prompts are built from 200 schemas sampled from
+JSONSchemaBench (at most 2,500 characters). We dropped schemas where the unwatermarked model gives
+valid JSON less than half the time, which left 149 usable for the correctness check. Prose prompts
+are the first part of a C4 document and the model continues it.
+
+Each record has the prompt, the output tokens and text, the label (watermarked or not), the key,
+$\gamma$, $\delta$, the KGW $z$-score and, for code and JSON, whether the output passes the tests or
+the schema. The label is 1 if the output was generated with the green-list bias and 0 for its
+unwatermarked twin. Labels come for free from generation, so no manual labelling was needed. A
+shortened record from the code test set:
+\begin{lstlisting}
+{"id": "MBPP_405_d2.0_g0.25_k4_s0_wm",
+ "domain": "code", "prompt_id": "MBPP/405",
+ "watermarked": true,
+ "delta": 2.0, "gamma": 0.25, "key": 4,
+ "prompt_text": "Write a function to check
+     whether an element exists ...",
+ "completion_text": "```python\ndef ...",
+ "completion_token_ids": [73594, ...],
+ "z_score": 0.87, "num_scored_tokens": 112,
+ "green_fraction": 0.286}
+\end{lstlisting}
+For the human-text tests we also use the reference solutions from HumanEval/MBPP (wrapped in the
+same Markdown fence as model outputs) and the real continuations of the C4 articles.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllrr}
+\toprule
+Domain & Source & Qwen2.5 & Prompts & Records\\
+\midrule
+Code & HumanEval, MBPP & Coder-1.5B & 164+427 & 19,510\\
+JSON & JSONSchemaBench & Coder-1.5B & 200 & 6,600\\
+Prose & C4 (en) & 1.5B & 300 & 9,900\\
+\midrule
+Total & & & 1,091 & 36,010\\
+\bottomrule
+\end{tabular}
+\caption{Data sources and sizes. Half of the records are watermarked and half are unwatermarked twins.}
+\label{tab:data}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrr}
+\toprule
+Domain & Train & Val & Test (seen) & Test (unseen)\\
+\midrule
+Code & 12,390 (413) & 2,670 (89) & 2,670 (89) & 1,780 (89)\\
+JSON & 4,200 (140) & 900 (30) & 900 (30) & 600 (30)\\
+Prose & 6,300 (210) & 1,350 (45) & 1,350 (45) & 900 (45)\\
+\midrule
+Keys & 1--3 & 1--3 & 1--3 & 4--5\\
+\bottomrule
+\end{tabular}
+\caption{Splits: records (prompts). Each train/val prompt has 30 outputs (3 keys $\times$ 5 settings
+$\times$ 2), each test prompt 50. The two test sets share prompts but not keys.}
+\label{tab:split}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+& Code & JSON & Prose\\
+\midrule
+Mean tokens (wm / unwm) & 127 / 102 & 112 / 109 & 195 / 196\\
+\midrule
+Mean $z$, $\delta=0.5$ & 0.12 & $-0.11$ & 1.68\\
+Mean $z$, $\delta=1$ & 0.43 & 0.15 & 3.79\\
+Mean $z$, $\delta=2$ & 1.34 & 0.54 & 8.72\\
+Mean $z$, $\delta=4$ & 7.41 & 2.89 & 18.21\\
+Mean $z$, $\gamma=0.5,\delta=2$ & 1.55 & 1.02 & 7.33\\
+\bottomrule
+\end{tabular}
+\caption{Output statistics. Mean KGW $z$ of unwatermarked outputs is between $-0.3$ and $-0.1$.
+At $\delta=2$ prose is already far above the usual cutoff of 4, while code and JSON are not.}
+\label{tab:stats}
+\end{table}
+
+Tables~\ref{tab:split} and~\ref{tab:stats} give the splits and some statistics. The mean $z$ already
+shows the problem: at the same $\delta$, prose gets a much stronger signal than code and JSON.
+Watermarked code is also longer on average (127 vs 102 tokens), which is why we check the
+length-only baseline.
+
+%=====================================================================
+\section{Results}
+
+\subsection{Main comparison}
+Table~\ref{tab:main} gives the results on unseen keys, pooled over all watermark strengths.
+Figure~\ref{fig:roc} shows the ROC curves for code with a log FPR axis.
+
+\begin{table*}[t]
+\centering\small
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{l cccc cccc cccc}
+\toprule
+& \multicolumn{4}{c}{Code} & \multicolumn{4}{c}{JSON} & \multicolumn{4}{c}{Prose}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}
+Detector & AUC & @0.1\% & @1\% & @5\% & AUC & @0.1\% & @1\% & @5\% & AUC & @0.1\% & @1\% & @5\%\\
+\midrule
+KGW & .722 & .148 & .243 & .334 & .613 & .023 & .090 & .163 & .967 & .738 & .804 & .873\\
+SWEET & .802 & .278 & .388 & .542 & .703 & \best{.223} & \best{.257} & .357 & \best{.980} & \best{.800} & .840 & \best{.916}\\
+Entropy-weighted & .808 & .301 & .431 & .543 & \best{.744} & .137 & .250 & \best{.530} & \best{.980} & .789 & \best{.851} & .907\\
+\midrule
+Encoder (A1) & .612 & .006 & .054 & .179 & .482 & .063 & .073 & .100 & .719 & .124 & .167 & .291\\
+Encoder, code+json (A1) & .606 & .017 & .065 & .171 & .531 & .013 & .013 & .060 & -- & -- & -- & --\\
+\midrule
+Scorer, transformer (A2) & \best{.818} & .351 & \best{.478} & .546 & .732 & .187 & .250 & .313 & .971 & .571 & .742 & .902\\
+Scorer, MLP (A2) & .815 & \best{.381} & .445 & \best{.557} & .725 & .173 & .200 & .343 & .935 & .516 & .567 & .700\\
+Scorer, no logprob (A2) & .763 & .225 & .335 & .458 & .689 & .060 & .167 & .297 & .961 & .500 & .658 & .842\\
+\midrule
+Length only & .547 & .000 & .000 & .000 & .522 & .000 & .000 & .027 & .497 & .000 & .000 & .000\\
+\bottomrule
+\end{tabular}
+\caption{Unseen keys (4--5), all strengths pooled. AUC and TPR at 0.1\%, 1\% and 5\% FPR (thresholds
+from validation). 95\% CIs are about $\pm0.02$ for code, $\pm0.04$ for JSON and $\pm0.01$ for prose;
+e.g.\ code scorer [.797, .839], entropy-weighted [.788, .830]. The realised test FPR at the 1\% target
+was between 0.3\% and 3.7\% for all statistical and A2 detectors.}
+\label{tab:main}
+\end{table*}
+
+On code, the transformer scorer has the highest AUC (0.818) and TPR at 1\% FPR (0.478, vs 0.431 for
+entropy-weighted and 0.243 for KGW). On JSON the entropy-weighted test has the best AUC (0.744) and
+the scorer is close behind. On prose everything except the encoder is above 0.96, and the fixed
+tests are slightly better than the scorer, especially at 0.1\% FPR. Both trained-from-text encoders
+are far behind, and on JSON they are at chance. The length-only baseline is near 0.5, so length is
+not what the detectors use.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{roc_code.png}
+\caption{ROC curves on code, unseen keys, log-scale FPR. The scorer and the entropy-based tests are
+close at moderate FPR; KGW and the encoder are clearly below.}
+\label{fig:roc}
+\end{figure}
+
+\textbf{Significance.} Table~\ref{tab:sig} compares the scorer to the best fixed test with a paired
+bootstrap. On seen keys the scorer is significantly better on code and JSON. On unseen keys the
+difference is small and not significant, and on prose the fixed test is slightly better. Against
+KGW the scorer is clearly better on code (+0.096) and JSON (+0.119), both $p<0.001$. So our honest
+summary is: the scorer matches the entropy-weighted test on new keys and beats KGW by a large margin.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\toprule
+Domain & Seen keys & Unseen keys\\
+\midrule
+Code & $+.021$ [.007, .035], $p=.004$ & $+.009$, $p=.224$\\
+JSON & $+.043$, $p=.024$ & $-.012$, $p=.434$\\
+Prose & $-.005$, $p=.052$ & $-.010$, $p=.010$\\
+\bottomrule
+\end{tabular}
+\caption{AUC of the transformer scorer minus entropy-weighted z, paired bootstrap over prompts.}
+\label{tab:sig}
+\end{table}
+
+\textbf{As a yes/no test.} Table~\ref{tab:thr} turns each detector into a classifier using its
+1\% FPR threshold. Precision is high for all key-based detectors (0.90--0.99), because the threshold
+is strict; the differences are in recall. On code the scorer has the best F1 (0.64 vs 0.60 for
+entropy-weighted and 0.38 for KGW). On prose the fixed tests are best (F1 0.91).
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{l ccc ccc ccc}
+\toprule
+& \multicolumn{3}{c}{Code} & \multicolumn{3}{c}{JSON} & \multicolumn{3}{c}{Prose}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Detector & Acc & Prec & F1 & Acc & Prec & F1 & Acc & Prec & F1\\
+\midrule
+KGW & .608 & .900 & .382 & .540 & .900 & .164 & .891 & .973 & .881\\
+SWEET & .689 & .977 & .555 & .612 & .885 & .398 & .911 & .979 & .904\\
+Ent-weighted & .711 & .977 & .599 & .615 & .926 & .394 & \best{.920} & .987 & \best{.914}\\
+Scorer & \best{.729} & .962 & \best{.638} & \best{.623} & .987 & \best{.399} & .868 & .991 & .849\\
+No logprob & .660 & .958 & .496 & .565 & .820 & .277 & .826 & .990 & .790\\
+Encoder & .525 & .923 & .102 & .488 & .431 & .125 & .578 & .938 & .283\\
+\bottomrule
+\end{tabular}
+\caption{Accuracy, precision and F1 at the 1\% FPR threshold (unseen keys; test sets are balanced).
+Recall equals the TPR@1\% column of Table~\ref{tab:main}.}
+\label{tab:thr}
+\end{table}
+
+\subsection{Strength and length}
+Table~\ref{tab:strength} breaks results down by $\delta$ (seen keys). At a fixed strength the
+scorer's advantage is clearer than in the pooled numbers: code at $\delta=2$ is 0.93 vs 0.89, and JSON
+at $\delta=4$ is 0.94 vs 0.86. At $\delta\le1$ no detector does well on code or JSON, because the
+watermark barely changes the output (Table~\ref{tab:stats}). The encoder only works at $\delta=4$,
+where the watermark starts to hurt output quality and leaves visible traces.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{ll ccccc}
+\toprule
+& $\delta$ & KGW & SWEET & Ent-w & Scorer & Encoder\\
+\midrule
+\multirow{4}{*}{Code} & 0.5 & .57 & .63 & .62 & \best{.66} & .52\\
+& 1 & .63 & .73 & .73 & \best{.75} & .57\\
+& 2 & .77 & .88 & .89 & \best{.93} & .74\\
+& 4 & .96 & .99 & .99 & \best{1.00} & .96\\
+\midrule
+\multirow{4}{*}{JSON} & 0.5 & .52 & .61 & .61 & .61 & .51\\
+& 1 & .54 & .58 & .59 & \best{.62} & .53\\
+& 2 & .62 & .73 & .72 & \best{.76} & .55\\
+& 4 & .74 & .84 & .86 & \best{.94} & .54\\
+\midrule
+\multirow{2}{*}{Prose} & 0.5 & .88 & .89 & .90 & \best{.91} & .53\\
+& 2 & 1.00 & 1.00 & 1.00 & .99 & .70\\
+\bottomrule
+\end{tabular}
+\caption{AUC by watermark strength ($\gamma=0.25$, seen keys). Prose at $\delta=1$ and 4 is
+$\ge0.98$ for all detectors except the encoder (.52 and .99).}
+\label{tab:strength}
+\end{table}
+
+Short outputs are where the learned weighting helps most. For code outputs with at most 50 tokens
+($n=747$), AUC is 0.64 for KGW, 0.70 for SWEET, 0.72 for entropy-weighted and 0.76 for the scorer.
+For 200+ tokens the scorer and entropy-weighted z are tied at 0.91. JSON shows the same pattern
+(0.57 / 0.70 / 0.71 / 0.74 for $\le$50 tokens).
+
+\subsection{What the scorer learns}
+Table~\ref{tab:abl} shows the feature ablations. Removing the green flag hurts the most, which is
+expected since it is the only feature that carries the watermark. Removing logprob costs 0.03--0.04
+AUC. Entropy matters less than we thought, probably because top-5 mass carries similar information.
+Token type does not help and removing it is even slightly better, so the scorer gets what it needs
+from entropy. The MLP is about as good as the transformer on code and JSON, so context between
+tokens is not doing much there.
+
+We also compared the scorer's per-token weights with the entropy weights used by the fixed test.
+Their Spearman correlation is 0.99 on code, 0.94 on JSON and 1.0 on prose. In other words the
+scorer mostly re-learned ``weight tokens by entropy'', which explains why the two end up so close.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+Variant & Code & JSON & Prose\\
+\midrule
+All features & .845 / .844 & .745 / .746 & .979 / .935\\
+No green & .764 / .770 & .646 / .640 & .837 / .827\\
+No entropy & .834 / .842 & .733 / .712 & .976 / .933\\
+No token type & .862 / .847 & .755 / .752 & .979 / .937\\
+No logprob & .803 / .799 & .714 / .724 & .967 / .905\\
+\bottomrule
+\end{tabular}
+\caption{Feature ablations, validation AUC (transformer / MLP). The size search was flat: code
+.821--.844, JSON .741--.750, prose .971--.978.}
+\label{tab:abl}
+\end{table}
+
+\subsection{Human text and attacks}
+These results changed how we see the scorer (Table~\ref{tab:human}, Table~\ref{tab:attack}). At the 1\%
+threshold, the statistical tests flag about 1--2\% of human code, as they should. The transformer
+scorer flags 71.9\% of it, and 10.7\% of human prose. Under attacks its AUC falls to 0.52--0.74 and
+its FPR on the unwatermarked twins rises to 33--98\%, which means the attack makes everything look
+watermarked. The entropy-weighted test loses less AUC and its FPR stays at or below 2.8\%.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcc}
+\toprule
+Detector & Human code (890) & Human prose (450)\\
+\midrule
+KGW & .021 & .007\\
+SWEET & .012 & .011\\
+Entropy-weighted & .020 & .011\\
+Scorer, transformer & .719 & .107\\
+Scorer, MLP & .653 & .464\\
+Scorer, no logprob & .033 & .024\\
+Encoder & .000 & .044\\
+\bottomrule
+\end{tabular}
+\caption{FPR on human-written text at the 1\% FPR threshold from validation.}
+\label{tab:human}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lr ccc}
+\toprule
+Attack & $n$ & Ent-weighted & Scorer & No logprob\\
+\midrule
+rename & 4,145 & .810$\to$.738 & .828$\to$.587 & .774$\to$.705\\
+add comments & 4,421 & .819$\to$.768 & .835$\to$.578 & .782$\to$.677\\
+strip comments & 1,867 & .856$\to$.772 & .854$\to$.628 & .814$\to$.739\\
+reformat & 2,592 & .840$\to$.816 & .858$\to$.736 & .798$\to$.779\\
+JSON reorder & 1,308 & .716$\to$.660 & .736$\to$.553 & .697$\to$.644\\
+JSON whitespace & 1,350 & .715$\to$.595 & .734$\to$.520 & .694$\to$.567\\
+\midrule
+\multicolumn{2}{l}{FPR after rename} & .017 & .966 & .016\\
+\multicolumn{2}{l}{FPR after add comments} & .004 & .971 & .137\\
+\bottomrule
+\end{tabular}
+\caption{AUC before $\to$ after each attack (same records) and FPR at the 1\% threshold after attack.}
+\label{tab:attack}
+\end{table}
+
+The cause is the logprob feature. The watermark pushes the model toward green tokens it would not
+normally pick, so watermarked text has lower logprob under the unbiased model, and the scorer learns
+that low logprob means watermark. Human code and edited code are also ``surprising'' to the model
+for unrelated reasons (different names, comments, style), so they get flagged. The no-logprob
+variant confirms this: human code FPR drops to 3.3\%, and after renaming its FPR stays at 1.6\%.
+It costs about 0.05 AUC on clean data, but it is the version we would actually trust.
+
+\subsection{Cross-domain transfer and correctness}
+A scorer trained on JSON reaches 0.812 on code (vs 0.849 for the code scorer), and one trained on
+prose reaches 0.796. On prose, the code-trained scorer gets 0.908. Since the features are the same
+in every domain, the learned rule transfers well, which again fits the idea that it is mostly an
+entropy weighting.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{correctness_vs_delta.png}
+\caption{Code pass@1 and JSON schema validity vs.\ $\delta$. Quality is mostly unchanged up to
+$\delta=1$ and drops sharply at $\delta=4$.}
+\label{fig:corr}
+\end{figure}
+
+Figure~\ref{fig:corr} shows the cost of the watermark. Code pass@1 is 0.578 without a watermark and
+0.578 / 0.559 / 0.528 / 0.281 for $\delta=0.5,1,2,4$. JSON validity goes from 0.894 to 0.890 / 0.864 /
+0.850 / 0.641. So $\delta=4$, the only setting where code is easy to detect, breaks half of the
+programs. At $\delta=2$ quality drops by 5 points and the scorer reaches 0.93 AUC.
+
+%=====================================================================
+\section{Discussion}
+
+\textbf{Findings.} Learning a detector over token features helps over plain KGW on code and JSON by
+about 0.1 AUC and helps most on short outputs. But a well-designed fixed test (entropy-weighted z)
+gets almost all of that gain, and on unseen keys the difference is not significant. The scorer
+basically learns entropy weighting by itself (Spearman 0.94--1.0), which we take as evidence that
+entropy weighting is close to the right rule for KGW detection. A text classifier without the key
+does not work except at $\delta=4$, which makes sense: the green list is pseudo-random, so without the
+key the only signal is the quality damage the watermark causes.
+
+\textbf{Examples from the test set.} The MBPP/405 output below (key 4, $\delta=2$, unseen key) is a
+typical hard case. Out of 112 tokens only 32 are green ($z=0.87$), because most tokens like
+\texttt{return}, \texttt{True} and the indentation are fixed.
+
+\begin{lstlisting}
+def check_tuplex(tup, elem):
+    # Check if the element is in the tuple
+    if elem in tup:
+        return True
+    else:
+        return False
+\end{lstlisting}
+
+\noindent KGW ($z=0.87$) and SWEET ($z=1.57$) miss it, entropy-weighted z flags it ($z_w=2.64$), and the
+scorer gives 0.74, just under its threshold. The human solution for the same problem gets scorer
+probability 1.00 while all statistical tests call it clean. After renaming the variables in the
+watermarked output, KGW drops to 0.70 but entropy-weighted z still flags it (1.93), and the scorer
+jumps to 1.00, for the wrong reason. On prose, a watermarked C4 continuation at $\delta=2$ has
+$z=9.14$ and is flagged by every detector. A JSON output for schema o89201 is flagged by
+entropy-weighted z (5.02) and the scorer (0.96). These examples are in \texttt{demo.ipynb}.
+
+\textbf{Challenges.} Generation was the most expensive part: about 36k outputs on the NEU cluster,
+with held-out keys generated only for test prompts to save time. We found two bugs late. DeBERTa-v3
+loaded in fp16 and AdamW turned its weights into NaNs, so we train the encoders in fp32. The human code was
+first scored without the Markdown code fence that model outputs have, which made the scorer's
+false positive rate look even worse (92.6\%); we fixed it and re-ran the human evaluation. Even
+after the fix it is 71.9\%, so the problem is real.
+
+\textbf{Strengths.} Matched twins and a by-prompt split rule out shortcuts, and the length baseline
+confirms it. Testing on unseen keys checks that trained detectors generalize. Reporting TPR at low
+FPR, realised FPR, human FPR and attacks showed a failure that AUC alone would have hidden.
+
+\textbf{Shortcomings.} We only used 1.5B models and a single watermark scheme (KGW with one token of
+context). Our attacks are light; we did not try paraphrasing~\cite{krishna2023paraphrasing}, which is
+the main threat in practice. Token types for JSON come from a simple state machine and prose has no
+types at all. Entropy is computed at detection time with the same generator, which assumes the
+detector has the model. The JSON test set is small (30 prompts), so its CIs are wide. Finally, the
+best scorer uses a feature that makes it unreliable on human text, so in practice we would use
+the no-logprob version or the entropy-weighted test.
+
+\textbf{AI usage.} We used Claude (Anthropic) as a coding assistant for scaffolding, scripts,
+tests, the demo notebook and for drafting this report, which we then checked and edited. The core
+watermark, detector and model functions were written by us. Details are in \texttt{docs/ai\_usage.md}.
+
+%=====================================================================
+\begin{thebibliography}{99}\small
+\setlength{\itemsep}{1pt}
+
+\bibitem{austin2021mbpp}
+J.~Austin, A.~Odena, M.~Nye, M.~Bosma, H.~Michalewski, D.~Dohan, E.~Jiang, C.~Cai, M.~Terry, Q.~Le,
+and C.~Sutton. Program synthesis with large language models. \textit{arXiv:2108.07732}, 2021.
+
+\bibitem{chen2021humaneval}
+M.~Chen, J.~Tworek, H.~Jun, Q.~Yuan, H.~P. de~Oliveira~Pinto, et~al. Evaluating large language
+models trained on code. \textit{arXiv:2107.03374}, 2021.
+
+\bibitem{feng2020codebert}
+Z.~Feng, D.~Guo, D.~Tang, N.~Duan, X.~Feng, M.~Gong, L.~Shou, B.~Qin, T.~Liu, D.~Jiang, and M.~Zhou.
+CodeBERT: A pre-trained model for programming and natural languages. In \textit{Findings of EMNLP},
+2020.
+
+\bibitem{geng2025jsonschemabench}
+S.~Geng, H.~Cooper, M.~Moskal, S.~Jenkins, J.~Berman, N.~Ranchin, R.~West, E.~Horvitz, and H.~Nori.
+Generating structured outputs from language models: Benchmark and studies (JSONSchemaBench).
+\textit{arXiv:2501.10868}, 2025.
+
+\bibitem{he2023debertav3}
+P.~He, J.~Gao, and W.~Chen. DeBERTaV3: Improving DeBERTa using ELECTRA-style pre-training with
+gradient-disentangled embedding sharing. In \textit{ICLR}, 2023.
+
+\bibitem{hui2024qwencoder}
+B.~Hui, J.~Yang, Z.~Cui, J.~Yang, D.~Liu, L.~Zhang, et~al. Qwen2.5-Coder technical report.
+\textit{arXiv:2409.12186}, 2024.
+
+\bibitem{kirchenbauer2023watermark}
+J.~Kirchenbauer, J.~Geiping, Y.~Wen, J.~Katz, I.~Miers, and T.~Goldstein. A watermark for large
+language models. In \textit{ICML}, 2023.
+
+\bibitem{kirchenbauer2024reliability}
+J.~Kirchenbauer, J.~Geiping, Y.~Wen, M.~Shu, K.~Saifullah, K.~Kong, K.~Fernando, A.~Saha,
+M.~Goldblum, and T.~Goldstein. On the reliability of watermarks for large language models. In
+\textit{ICLR}, 2024.
+
+\bibitem{krishna2023paraphrasing}
+K.~Krishna, Y.~Song, M.~Karpinska, J.~Wieting, and M.~Iyyer. Paraphrasing evades detectors of
+AI-generated text, but retrieval is an effective defense. In \textit{NeurIPS}, 2023.
+
+\bibitem{lee2024sweet}
+T.~Lee, S.~Hong, J.~Ahn, I.~Hong, H.~Lee, S.~Yun, J.~Shin, and G.~Kim. Who wrote this code?
+Watermarking for code generation. In \textit{ACL}, 2024.
+
+\bibitem{lu2024ewd}
+Y.~Lu, A.~Liu, D.~Yu, J.~Li, and I.~King. An entropy-based text watermarking detection method. In
+\textit{ACL}, 2024.
+
+\bibitem{mitchell2023detectgpt}
+E.~Mitchell, Y.~Lee, A.~Khazatsky, C.~D. Manning, and C.~Finn. DetectGPT: Zero-shot
+machine-generated text detection using probability curvature. In \textit{ICML}, 2023.
+
+\bibitem{qwen2024qwen25}
+Qwen Team (A.~Yang et~al.). Qwen2.5 technical report. \textit{arXiv:2412.15115}, 2024.
+
+\bibitem{raffel2020t5}
+C.~Raffel, N.~Shazeer, A.~Roberts, K.~Lee, S.~Narang, M.~Matena, Y.~Zhou, W.~Li, and P.~J. Liu.
+Exploring the limits of transfer learning with a unified text-to-text transformer. \textit{JMLR},
+21(140):1--67, 2020.
+
+\end{thebibliography}
+
+%=====================================================================
+\clearpage
+\onecolumn
+\appendix
+\section{User Manual}
+
+\subsection{What we submit}
+The repository is at \url{https://github.com/SharmaSanskar/nlp-watermark}.
+\begin{center}\small
+\begin{tabular}{ll}
+\toprule
+Path & Contents\\
+\midrule
+\texttt{demo.ipynb}, \texttt{demo/} & standalone demo (inference only) and the small files it needs\\
+\texttt{src/} & library code: watermark, generation, features, models, detectors, metrics, attacks\\
+\texttt{scripts/} & one script per pipeline step; \texttt{scripts/slurm/} for the cluster\\
+\texttt{configs/} & \texttt{sweep.yaml} (generation), \texttt{encoder.yaml} (Approach 1), \texttt{scorer.yaml} (Approach 2)\\
+\texttt{tests/} & unit tests (\texttt{pytest}, 83 tests): watermark, features, splits, models, attacks, tables\\
+\texttt{HANDOFF.md} & notes we used to hand the training/evaluation part between machines\\
+\texttt{results/} & \texttt{eval\_*.json}, \texttt{scores\_*.npz}, \texttt{tables/} and \texttt{figures/} used in this report\\
+\texttt{docs/ai\_usage.md} & log of AI assistance per session\\
+\texttt{report/} & this report (LaTeX source and PDF)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Generated data (\texttt{data/}) and full checkpoints (\texttt{checkpoints/}, about 2.6\,GB with the
+encoders) are not in the repository because of size. The three TokenScorer checkpoints used by the
+demo are included in \texttt{demo/models/}.
+
+The main files in \texttt{src/} are: \texttt{watermark/} (green list, logits processor, $z$-score),
+\texttt{generate.py} (model loading and the sweep), \texttt{prompts.py}, \texttt{correctness.py}
+(pass@1 in a sandbox, schema validation), \texttt{features.py} (token types and per-token features),
+\texttt{model.py} (TokenScorer), \texttt{splits.py}, \texttt{train\_encoder.py} and
+\texttt{train\_scorer.py}, \texttt{detectors.py} (all detectors), \texttt{metrics.py} and
+\texttt{attacks.py}.
+
+\subsection{Setup}
+We used Python 3.13 on macOS (Apple M4, MPS) and Linux with an NVIDIA GPU (NEU Explorer cluster).
+\begin{lstlisting}
+git clone https://github.com/SharmaSanskar/nlp-watermark.git
+cd nlp-watermark
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pytest                              # should print 83 passed
+\end{lstlisting}
+The demo needs nothing else. For the full pipeline, download the datasets with
+\texttt{python scripts/download\_data.py} (HumanEval, MBPP, JSONSchemaBench, C4). Qwen2.5 models,
+CodeBERT and DeBERTa are downloaded from Hugging Face on first use.
+
+\subsection{Running the demo}
+\begin{lstlisting}
+jupyter nbconvert --to notebook --execute demo.ipynb --output demo.ipynb
+\end{lstlisting}
+or open \texttt{demo.ipynb} in VS Code or Jupyter and run all cells. It takes under a minute on CPU
+and does not train anything. It loads 14 saved test examples, colours each token green or red under
+the key, runs every detector and shows the verdict at the 1\% FPR threshold, runs a live variable
+renaming attack, and shows the results tables and figures. Setting \texttt{RUN\_LIVE = True} in the
+last cell downloads Qwen2.5-Coder-1.5B (about 3\,GB) and watermarks a new prompt.
+
+\newpage
+\subsection{Reproducing the full pipeline}
+Run the steps in order for each domain (\texttt{code}, \texttt{json}, \texttt{prose}). Generation
+and feature extraction need a GPU; the rest runs on a laptop.
+\begin{lstlisting}
+python scripts/run_sweep.py --domain code          # generation (or sbatch scripts/slurm/sweep.sbatch)
+python scripts/check_sweep.py --domain code        # z-score sanity check
+python scripts/run_correctness.py --domains code json
+python scripts/extract_features.py --domain code   # per-token features
+python scripts/train_encoder.py --domain code      # Approach 1 (also json, code+json, prose)
+python scripts/run_ablations.py --domain code      # Approach 2: size search + feature ablations
+python scripts/make_eval_sets.py --domain code     # human and attack sets
+for f in data/generated/eval/*_code.jsonl; do
+    python scripts/extract_features.py --domain code --input $f; done
+python scripts/evaluate.py --domain code           # after all domains are trained
+python scripts/make_figures.py --domains code json prose
+python scripts/make_tables.py                      # results/tables/*.md and .csv
+python scripts/make_demo_assets.py                 # rebuilds demo/
+\end{lstlisting}
+Settings (strengths, keys, splits, learning rates, model sizes) are in \texttt{configs/}. Generation
+writes resumable shards, so a killed job can be restarted with the same command. All random seeds
+are fixed, and re-running \texttt{evaluate.py} on the same checkpoints reproduces the numbers in this
+report exactly. \texttt{docs/RESULTS\_INDEX.md} lists which script produces each table and figure.
+
+\end{document}

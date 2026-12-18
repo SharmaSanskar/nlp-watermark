@@ -1,7 +1,8 @@
-# human-written and attacked eval sets, same format as the sweep records so every detector
-# runs on them unchanged. only test prompts are used. needs results/correctness_{domain}.jsonl
-#   python scripts/make_eval_sets.py --domain code
-#   python scripts/make_eval_sets.py --domain code --only human   (skip the attacks)
+"""human-written and attacked eval sets, same format as the sweep records so every detector
+runs on them unchanged. only test prompts are used. needs results/correctness_{domain}.jsonl
+  python scripts/make_eval_sets.py --domain code
+  python scripts/make_eval_sets.py --domain code --only human   (skip the attacks)
+"""
 import argparse
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,7 @@ ap.add_argument("--only", choices=["human", "attacks"], default=None)
 args = ap.parse_args()
 domain = args.domain
 
+# test prompts only (seen and held-out keys), so nothing here was used for training
 cfg = load_config("sweep.yaml")
 records = load_generated(domain)
 splits = make_splits(records, **cfg["splits"])
@@ -33,6 +35,7 @@ out_dir = GENERATED / "eval"
 
 
 def with_text(base, text, **extra):
+    """Copy of a record with new completion text and its token ids."""
     return {**base, "completion_text": text,
             "completion_token_ids": tok(text, add_special_tokens=False)["input_ids"], **extra}
 
@@ -50,7 +53,9 @@ if domain in ("code", "prose") and args.only != "attacks":
             text = task["prompt"] + task["canonical_solution"] if pid.startswith("HumanEval/") else task["code"]
             # same ```python fence the model always writes, otherwise the first tokens look very unusual
             text = "```python\n" + text.strip("\n") + "\n```"
+        # last prompt token seeds the green list for the first completion token, same as in generation
         context = tok(chat_prompt(tok, p["prompt_text"]), add_special_tokens=False)["input_ids"][-1]
+        # one copy per (gamma, key) so human text gets scored under every setting the models saw
         for gamma in sorted({g for _, g in strengths(cfg["grid"])}):
             for key in cfg["grid"]["keys"]:
                 base = {"id": f"human_{pid.replace('/', '_')}_g{gamma}_k{key}", "domain": domain,
@@ -67,6 +72,7 @@ if domain in ("code", "json") and args.only != "human":
     before = {r["id"]: r["outcome"] for r in read_jsonl(RESULTS / f"correctness_{domain}.jsonl")}
 
     def outcome(r):
+        """Test / validation result for a record, to compare with the one before the attack."""
         task = prompts[r["prompt_id"]]["task"]
         if domain == "code":
             return check_code(r["prompt_id"], task, r["completion_text"])

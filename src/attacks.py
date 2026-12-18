@@ -1,5 +1,8 @@
-# attacks that shouldn't change what the output does. make_eval_sets.py re-runs the tests /
-# schema check afterwards to make sure. attacks raise if they can't handle the input
+"""Attacks that shouldn't change what the output does.
+
+make_eval_sets.py re-runs the tests / schema check afterwards to make sure.
+Attacks raise if they can't handle the input.
+"""
 import ast
 import builtins
 import io
@@ -14,7 +17,7 @@ from src.correctness import extract_code, extract_json
 # ---- code ----
 
 def edit_tokens(code, new_text):
-    # new_text(tok, prev_tok) returns replacement text or None
+    """Rewrite code token by token. new_text(tok, prev_tok) returns replacement text or None."""
     lines = code.splitlines(keepends=True)
     edits, prev = [], None
     for tok in tokenize.generate_tokens(io.StringIO(code).readline):
@@ -30,7 +33,10 @@ def edit_tokens(code, new_text):
 
 
 def rename_variables(code):
-    # params and assigned locals -> v0, v1, ... (not function names, imports, attributes, builtins)
+    """Rename params and assigned locals to v0, v1, ...
+
+    Function names, imports, attributes and builtins are left alone.
+    """
     tree = ast.parse(code)
     keep = set(dir(builtins))
     names = []
@@ -65,6 +71,7 @@ def strip_comments(code):
 
 
 def add_comments(code):
+    """Insert a "# next block" comment above every line that opens a block."""
     out = []
     for line in code.splitlines(keepends=True):
         stripped = line.strip()
@@ -78,6 +85,7 @@ def add_comments(code):
 # ---- json ----
 
 def reverse_keys(value):
+    """Reverse the key order of every dict, recursively."""
     if isinstance(value, dict):
         return {k: reverse_keys(value[k]) for k in reversed(list(value))}
     if isinstance(value, list):
@@ -86,6 +94,7 @@ def reverse_keys(value):
 
 
 def reorder_keys(text):
+    """Reverse JSON key order, keeping indented or compact layout as it was."""
     value = reverse_keys(json.loads(text))
     return json.dumps(value, indent=2) if "\n" in text else json.dumps(value)
 
@@ -100,7 +109,7 @@ JSON_ATTACKS = {"reorder_keys": reorder_keys, "whitespace": normalize_whitespace
 
 
 def attack_completion(completion, attack, domain):
-    # apply the attack to the code / json part only, leave the rest of the text alone
+    """Apply the attack to the code / json part only and leave the rest of the text alone."""
     part = extract_code(completion) if domain == "code" else extract_json(completion)
     new_part = attack(part)
     if new_part == part:

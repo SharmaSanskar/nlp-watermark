@@ -1,5 +1,6 @@
-# check a feature file: nan/inf, green fraction vs gamma, entropy by token type
-#   python scripts/check_features.py --name json
+"""check a feature file: nan/inf, green fraction vs gamma, entropy by token type
+  python scripts/check_features.py --name json
+"""
 import argparse
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ x, mask = d["features"], d["mask"]
 print(f"features {tuple(x.shape)}, real tokens {int(mask.sum())}, "
       f"NaN {int(torch.isnan(x).sum())}, inf {int(torch.isinf(x).sum())}")
 
+# one row per real token, with the record-level label and gamma copied onto each token
 tok = pd.DataFrame(x[mask].numpy(), columns=FEATURE_NAMES)
 tok["type"] = [TYPES[int(t)] for t in x[mask][:, TYPE_COL]]
 tok["watermarked"] = d["labels"].unsqueeze(1).expand_as(mask)[mask].numpy().astype(bool)

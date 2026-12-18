@@ -1,3 +1,4 @@
+"""Approach 2 model: scores each token from its features, then averages."""
 import torch
 from torch import nn
 

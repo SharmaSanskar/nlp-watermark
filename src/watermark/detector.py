@@ -1,3 +1,4 @@
+"""KGW detection: count green tokens and turn the count into a z-score."""
 import math
 
 from .hashing import green_mask
@@ -29,6 +30,7 @@ def z_score(token_ids, key, gamma, vocab_size, context_token_id=None):
 
 
 def detect_ids(token_ids, config, context_token_id=None):
+    """z, number of scored tokens, green count and green fraction as a dict."""
     z, n, g = z_score([int(t) for t in token_ids], config.key, config.gamma,
                       config.vocab_size, context_token_id)
     return {"z": float(z), "num_scored": int(n), "num_green": int(g),
@@ -36,6 +38,7 @@ def detect_ids(token_ids, config, context_token_id=None):
 
 
 def detect_text(text, tokenizer, config):
+    """Same as detect_ids but re-tokenizes raw text first."""
     # no prompt here, so the first token is only used as context
     ids = tokenizer(text, add_special_tokens=False)["input_ids"]
     if not ids:
@@ -44,6 +47,6 @@ def detect_text(text, tokenizer, config):
 
 
 def roundtrip_ok(token_ids, tokenizer):
-    # does decode -> encode give the same ids back?
+    """True if decode -> encode gives the same ids back."""
     ids = [int(t) for t in token_ids]
     return tokenizer(tokenizer.decode(ids), add_special_tokens=False)["input_ids"] == ids

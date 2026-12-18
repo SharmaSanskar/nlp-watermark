@@ -1,8 +1,9 @@
-# Approach 2: small hyperparameter search, then every feature variant x {transformer, mlp}
-#   python scripts/run_ablations.py --domain code
-#   python scripts/run_ablations.py --domain json --skip-search
-#   python scripts/run_ablations.py --domain code --skip-search --variants no_logprob
-#     (adds to the existing ablations json, keeps the size picked by the earlier search)
+"""Approach 2: small hyperparameter search, then every feature variant x {transformer, mlp}
+  python scripts/run_ablations.py --domain code
+  python scripts/run_ablations.py --domain json --skip-search
+  python scripts/run_ablations.py --domain code --skip-search --variants no_logprob
+    (adds to the existing ablations json, keeps the size picked by the earlier search)
+"""
 import argparse
 import itertools
 import json
@@ -21,6 +22,7 @@ ap.add_argument("--skip-search", action="store_true")
 ap.add_argument("--variants", nargs="+", default=None, help="only train these variants")
 args = ap.parse_args()
 
+# load features and the earlier results file, if any
 cfg, split_cfg = load_config("scorer.yaml"), load_config("sweep.yaml")["splits"]
 data = torch.load(FEATURES / f"{args.domain}.pt", weights_only=False)
 CHECKPOINTS.mkdir(exist_ok=True)
@@ -30,6 +32,7 @@ old = json.loads(out_file.read_text()) if out_file.exists() else None
 if args.skip_search and old:
     model_cfg = old["chosen_model_cfg"]
 
+# grid over model size using the full feature set, best val AUC wins
 search = []
 if not args.skip_search:
     for d_model, n_layers in itertools.product(cfg["search"]["d_model"], cfg["search"]["n_layers"]):
@@ -40,6 +43,7 @@ if not args.skip_search:
     model_cfg = max(search, key=lambda r: r["val_auc"])["model_cfg"]
 print("using", model_cfg)
 
+# each feature variant with both architectures, at the chosen size
 ablation = []
 variants = {k: v for k, v in cfg["variants"].items() if args.variants is None or k in args.variants}
 for variant, columns in variants.items():

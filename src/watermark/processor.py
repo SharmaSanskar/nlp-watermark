@@ -1,3 +1,4 @@
+"""Watermark config and the HF logits processor that adds the green-list bias."""
 from dataclasses import dataclass
 
 import torch
@@ -8,6 +9,8 @@ from .hashing import green_list_ids
 
 @dataclass(frozen=True)
 class WatermarkConfig:
+    """Key, green fraction gamma and logit bias delta for one watermark."""
+
     key: int
     gamma: float = 0.5
     delta: float = 2.0
@@ -23,6 +26,7 @@ class WatermarkConfig:
 
 
 class KGWLogitsProcessor(LogitsProcessor):
+    """Adds delta to the green-list logits at every generation step."""
     # HF runs custom processors before temperature / top-p, so the bias goes on the raw logits.
     # input_ids includes the prompt, so the first green list is seeded by the last prompt token.
 

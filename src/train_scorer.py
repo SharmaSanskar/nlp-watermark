@@ -1,4 +1,4 @@
-# Approach 2: train the TokenScorer (or the MLP version) on a subset of the features
+"""Approach 2: train the TokenScorer (or the MLP version) on a subset of the features."""
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
@@ -25,13 +25,14 @@ def train_step(batch, model, optimizer, max_grad_norm=1.0):
 
 
 def model_inputs(features, mask, scaler, columns):
-    # normalize, pick the columns, and put token_type last (model ignores it if not used)
+    """Normalize, pick the columns, and put token_type last (model ignores it if not used)."""
     x = scaler.transform(features, mask)
     cont = [FEATURE_NAMES.index(c) for c in columns if c != "token_type"]
     return torch.cat([x[..., cont], features[..., TYPE_COL:TYPE_COL + 1]], dim=-1)
 
 
 def build_model(columns, arch, model_cfg):
+    """TokenScorer sized for the chosen feature columns."""
     return TokenScorer(n_continuous=len([c for c in columns if c != "token_type"]),
                        use_token_type="token_type" in columns,
                        use_attention=arch == "transformer", **model_cfg)
@@ -39,7 +40,7 @@ def build_model(columns, arch, model_cfg):
 
 @torch.no_grad()
 def predict(model, x, mask, batch_size=256):
-    # returns (P(watermarked) [N], per-token scores [N, T])
+    """Returns (P(watermarked) [N], per-token scores [N, T])."""
     model.eval()
     device = next(model.parameters()).device
     probs, token_scores = [], []
@@ -51,7 +52,10 @@ def predict(model, x, mask, batch_size=256):
 
 
 def train(data, split_cfg, cfg, columns, arch, model_cfg, out_path=None):
-    # data = a loaded feature file. the scaler is fit on train only and saved in the checkpoint
+    """Train one scorer config with early stopping on val AUC.
+
+    data is a loaded feature file. The scaler is fit on train only and saved in the checkpoint.
+    """
     torch.manual_seed(cfg["seed"])
     device = pick_device()
     splits = make_splits(data["meta"], **split_cfg)
@@ -88,6 +92,7 @@ def train(data, split_cfg, cfg, columns, arch, model_cfg, out_path=None):
 
 
 def load_scorer(path):
+    """Load a saved scorer as (model, scaler, columns)."""
     ckpt = torch.load(path, weights_only=False)
     model = build_model(ckpt["columns"], ckpt["arch"], ckpt["model_cfg"])
     model.load_state_dict(ckpt["state_dict"])

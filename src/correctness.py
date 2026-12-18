@@ -1,4 +1,4 @@
-# pass@1 for code, schema validity for JSON, and the correctness-vs-delta summary
+"""pass@1 for code, schema validity for JSON, and the correctness-vs-delta summary."""
 import json
 import os
 import re
@@ -29,13 +29,14 @@ JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\n(.*?)(?:```|\Z)", re.S)
 
 
 def extract_code(completion):
-    # first ```python block (also works if generation got cut off), else the whole text
+    """First ```python block (also works if generation got cut off), else the whole text."""
     m = CODE_FENCE.search(completion)
     return m.group(1) if m else completion
 
 
 def run_program(source, timeout=10.0):
-    # separate python process (-I = isolated mode) in a temp dir, returns pass / fail / timeout
+    """Run source in a separate python process in a temp dir. Returns pass / fail / timeout."""
+    # -I ignores PYTHON* env vars and user site-packages
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "program.py"
         path.write_text(NO_NETWORK + source, encoding="utf-8")
@@ -52,6 +53,7 @@ def run_program(source, timeout=10.0):
 
 
 def humaneval_program(task, completion):
+    """Full test program for a HumanEval task."""
     # keep the prompt for its imports. if the model wrote the full function it redefines the stub,
     # if it only wrote the body then prompt + body is the function
     code = extract_code(completion)
@@ -64,11 +66,13 @@ def mbpp_program(task, completion):
 
 
 def check_code(prompt_id, task, completion, timeout=10.0):
+    """Run the task's tests on a completion: pass / fail / timeout."""
     build = humaneval_program if prompt_id.startswith("HumanEval/") else mbpp_program
     return run_program(build(task, completion), timeout)
 
 
 def extract_json(completion):
+    """First ```json block, else the span from the first { or [ to the last } or ]."""
     m = JSON_FENCE.search(completion)
     if m:
         return m.group(1).strip()
@@ -91,6 +95,7 @@ def validate(completion, schema):
 
 
 def bootstrap_ci(values, n=1000, seed=0):
+    """95% bootstrap CI of the mean."""
     values = np.asarray(values, dtype=float)
     rng = np.random.default_rng(seed)
     means = rng.choice(values, (n, len(values))).mean(axis=1)
@@ -98,7 +103,7 @@ def bootstrap_ci(values, n=1000, seed=0):
 
 
 def kept_schemas(df, min_valid_rate):
-    # only keep schemas the model gets right often enough without a watermark
+    """Schemas the model gets right often enough without a watermark."""
     unwm = df[(df.domain == "json") & ~df.watermarked]
     rate = unwm.groupby("prompt_id").ok.mean()
     return sorted(rate[rate >= min_valid_rate].index)
@@ -125,6 +130,7 @@ def summarize(df, min_valid_rate):
 
 
 def plot_correctness(summary, path):
+    """Pass rate vs delta, one panel per domain and one line per gamma."""
     domains = list(summary.domain.unique())
     fig, axes = plt.subplots(1, len(domains), figsize=(5 * len(domains), 4), squeeze=False)
     for ax, domain in zip(axes[0], domains):
@@ -141,6 +147,7 @@ def plot_correctness(summary, path):
 
 
 def write_outputs(df, min_valid_rate, results_dir):
+    """Save the summary csv, the kept schema list and the correctness plot."""
     summary, keep = summarize(df, min_valid_rate)
     summary.to_csv(results_dir / "correctness_summary.csv", index=False)
     (results_dir / "json_kept_schemas.json").write_text(json.dumps(keep, indent=1))

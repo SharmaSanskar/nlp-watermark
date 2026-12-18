@@ -1,6 +1,7 @@
-# per-token features -> data/features/{name}.pt
-#   python scripts/extract_features.py --domain code
-#   python scripts/extract_features.py --domain code --input data/generated/eval/human_code.jsonl
+"""per-token features -> data/features/{name}.pt
+  python scripts/extract_features.py --domain code
+  python scripts/extract_features.py --domain code --input data/generated/eval/human_code.jsonl
+"""
 import argparse
 import sys
 from pathlib import Path
@@ -24,6 +25,8 @@ if args.input:
 else:
     records, name = load_generated(args.domain), args.domain
 records = records[: args.limit]
+
+# features need the same model that generated the text (entropy, top-5 mass etc. come from its logits)
 
 model, tok = load_model(cfg["models"][args.domain])
 data = extract(records, model, tok, args.domain, cfg["max_new_tokens"][args.domain],

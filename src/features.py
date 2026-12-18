@@ -1,4 +1,4 @@
-# per-token features for Approach 2 (and SWEET / entropy-weighted baselines)
+"""Per-token features for Approach 2 (and the SWEET / entropy-weighted baselines)."""
 import io
 import keyword
 import re
@@ -26,7 +26,7 @@ STRING_TOKENS = {"STRING", "FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END"}
 # first non-space character
 
 def code_char_types(text):
-    # python tokenizer over the code block; anything outside it (markdown etc) is "other"
+    """Char types from the python tokenizer over the code block. Markdown etc around it is "other"."""
     types = [OTHER] * len(text)
     m = CODE_FENCE.search(text)
     start, code = (m.start(1), m.group(1)) if m else (0, text)
@@ -53,8 +53,11 @@ def code_char_types(text):
 
 
 def json_char_types(text):
-    # small state machine: keys -> identifier, string values -> string,
-    # numbers/true/false/null -> literal, brackets : , -> punct
+    """Char types for JSON from a small state machine.
+
+    keys -> identifier, string values -> string, numbers/true/false/null -> literal,
+    brackets : , -> punct.
+    """
     types = [OTHER] * len(text)
     starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
     if not starts:
@@ -93,6 +96,7 @@ def json_char_types(text):
 
 
 def token_types(token_ids, tokenizer, domain):
+    """Type id (index into TYPES) for each model token."""
     text = tokenizer.decode(token_ids, skip_special_tokens=True)
     if domain == "code":
         chars = code_char_types(text)
@@ -103,6 +107,7 @@ def token_types(token_ids, tokenizer, domain):
 
     result, start = [], 0
     for i in range(len(token_ids)):
+        # decode prefixes, not single tokens, so offsets survive tokens that split a utf-8 char
         end = min(len(tokenizer.decode(token_ids[: i + 1], skip_special_tokens=True)), len(text))
         span = range(min(start, end), end)
         first = next((j for j in span if not text[j].isspace()), None)
@@ -145,6 +150,7 @@ def assemble_features(logits, chosen_ids, prev_ids, token_types, key, gamma):
 
 @torch.no_grad()
 def completion_logits(model, prompt_ids, completion_ids):
+    """[T, V] logits for the completion tokens from one forward pass, on cpu."""
     # the logits that produced completion token j are at position L-1+j
     ids = torch.tensor([prompt_ids + completion_ids], device=model.device)
     logits = model(ids).logits[0]
@@ -178,7 +184,8 @@ def extract(records, model, tokenizer, domain, max_tokens, source=""):
 
 
 class Scaler:
-    # standardize features using train split stats. token_type column is left as is
+    """Standardizes features with train split stats. The token_type column is left as is."""
+
     def __init__(self, mean, std):
         self.mean = torch.tensor(mean)
         self.std = torch.tensor(std)

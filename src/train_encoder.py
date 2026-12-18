@@ -1,4 +1,4 @@
-# Approach 1: fine-tune CodeBERT / DeBERTa on the completion text only (no key)
+"""Approach 1: fine-tune CodeBERT / DeBERTa on the completion text only (no key)."""
 import json
 import random
 
@@ -29,7 +29,7 @@ def train_step(batch, model, optimizer, scheduler, max_grad_norm=1.0):
 
 @torch.no_grad()
 def predict(model, tokenizer, texts, max_length, batch_size=64):
-    # P(watermarked) for each text
+    """P(watermarked) for each text."""
     model.eval()
     probs = []
     for i in range(0, len(texts), batch_size):
@@ -40,8 +40,10 @@ def predict(model, tokenizer, texts, max_length, batch_size=64):
 
 
 def load_records(domain, sanity):
-    # domain can be pooled like "code+json".
-    # sanity run: only unwatermarked records, labelled by delta <= 1. should get AUC ~0.5
+    """Generated records for a domain, which can be pooled like "code+json".
+
+    Sanity run: only unwatermarked records, labelled by delta <= 1. Should get AUC ~0.5.
+    """
     records = [r for d in domain.split("+") for r in load_generated(d)]
     for r in records:
         r["label"] = int(r["watermarked"])
@@ -51,6 +53,7 @@ def load_records(domain, sanity):
 
 
 def train(domain, cfg, split_cfg, sanity=False):
+    """Fine-tune on one domain and keep the checkpoint with the best val AUC."""
     random.seed(cfg["seed"])
     torch.manual_seed(cfg["seed"])
     run_name = domain + ("_sanity" if sanity else "")

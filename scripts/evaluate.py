@@ -1,8 +1,9 @@
-# run every detector on the same test records and compute all the results
-#   python scripts/evaluate.py --domain code
-# uses whatever checkpoints / eval sets exist and skips the rest.
-# thresholds (1% FPR) are picked on validation and then used unchanged everywhere else.
-# also saves every detector's score per record to results/scores_{domain}.npz (for make_tables.py)
+"""run every detector on the same test records and compute all the results
+  python scripts/evaluate.py --domain code
+uses whatever checkpoints / eval sets exist and skips the rest.
+thresholds (1% FPR) are picked on validation and then used unchanged everywhere else.
+also saves every detector's score per record to results/scores_{domain}.npz (for make_tables.py)
+"""
 import argparse
 import json
 import sys
@@ -27,12 +28,14 @@ split_cfg = load_config("sweep.yaml")["splits"]
 ENTROPY, GREEN = FEATURE_NAMES.index("entropy"), FEATURE_NAMES.index("green")
 max_length = load_config("encoder.yaml")["max_length"]
 
+# load the main feature file and splits. records are reordered to match the feature rows
 main = torch.load(FEATURES / f"{domain}.pt", weights_only=False)
 by_id = {r["id"]: r for r in load_generated(domain)}
 records = [by_id[m["id"]] for m in main["meta"]]
 splits = {k: np.array(v, dtype=int) for k, v in make_splits(main["meta"], **split_cfg).items()}
 y = main["labels"].numpy()
 
+# baseline settings are tuned on val. missing checkpoints are skipped later
 sweet_threshold = detectors.tune_sweet_threshold(main, splits["val"])
 entropy_alpha = detectors.tune_entropy_alpha(main, splits["val"])
 encoders = {"encoder": CHECKPOINTS / f"encoder_{domain}"}
@@ -43,7 +46,8 @@ scorers["transformer_no_logprob"] = CHECKPOINTS / f"scorer_{domain}_transformer_
 
 
 def score_all(records, data):
-    # returns {detector: scores} and the transformer's per-token scores (or None)
+    """Returns {detector: scores} and the transformer's per-token scores (or None)."""
+    # data is None when an eval set has no feature file yet, then only text-based detectors run
     scores, token_scores = {"kgw": detectors.kgw_scores(records)}, None
     if data is not None:
         scores["sweet"] = detectors.sweet_scores(data, sweet_threshold)
@@ -62,6 +66,7 @@ saved = {}  # everything that goes into scores_{domain}.npz
 
 
 def save_scores(prefix, scores, **extra):
+    """Add scores (and any extra arrays) to the npz under prefix/."""
     for d, s in scores.items():
         saved[f"{prefix}/{d}"] = np.asarray(s, dtype=np.float32)
     for k, v in extra.items():
@@ -69,6 +74,7 @@ def save_scores(prefix, scores, **extra):
 
 
 def summary(labels, s, threshold, with_ci=False):
+    """AUC, TPR and FPR at the given threshold, optionally with a bootstrap CI for AUC."""
     out = {"n": int(len(labels)), "auc": auc(labels, s),
            "tpr_at_1fpr": tpr_at_fpr(labels, s, threshold=threshold),
            "fpr": float((s[labels == 0] > threshold).mean()) if (labels == 0).any() else None}
@@ -77,6 +83,7 @@ def summary(labels, s, threshold, with_ci=False):
     return out
 
 
+# score the main set once, everything below reuses these
 scores, token_scores = score_all(records, main)
 val = splits["val"]
 thresholds = {d: threshold_at_fpr(s[val][y[val] == 0], 0.01) for d, s in scores.items()}
@@ -98,17 +105,20 @@ buckets = {"0-50": (0, 50), "50-100": (50, 100), "100-200": (100, 200), "200-inf
 
 
 def subset_summary(idx, with_ci=False):
+    """Summary for every detector on idx, None if it has only one class."""
     if len(set(y[idx])) < 2:
         return None
     return {d: summary(y[idx], s[idx], thresholds[d], with_ci) for d, s in scores.items()}
 
 
 def by_strength(idx):
+    """Summaries per (gamma, delta) setting."""
     return {f"g{g}_d{dl}": subset_summary(idx[(gammas[idx] == g) & (deltas[idx] == dl)])
             for g, dl in sorted(set(zip(gammas.tolist(), deltas.tolist())))}
 
 
 def by_length(idx, with_ci=False):
+    """Summaries per output length bucket."""
     return {name: subset_summary(idx[(lengths[idx] >= lo) & (lengths[idx] < hi)], with_ci)
             for name, (lo, hi) in buckets.items()}
 
@@ -125,6 +135,7 @@ results["length_only"] = {
 print(f"length-only baseline: AUC {results['length_only']['auc']:.3f} "
       f"(mean length wm {results['length_only']['mean_len_wm']:.0f}, unwm {results['length_only']['mean_len_unwm']:.0f})")
 
+# per-record scores for make_tables.py
 split_name = np.full(len(y), "", dtype=object)
 for k, idx in splits.items():
     split_name[idx] = k
@@ -135,6 +146,7 @@ save_scores("main", scores, labels=y, split=split_name.astype(str), delta=deltas
 
 results["by_delta"] = by_strength(test)
 results["by_length"] = by_length(test, with_ci=True)
+# only the winner per cell is kept here, the full numbers are in the npz
 results["by_delta_length"] = {}
 for name, (lo, hi) in buckets.items():
     idx = test[(lengths[test] >= lo) & (lengths[test] < hi)]
@@ -160,6 +172,7 @@ for other in ("code", "json", "prose"):
 
 
 def eval_set(name):
+    """Records of an eval set in feature-file order, plus the features (None if not extracted)."""
     feat_path = FEATURES / f"{name}.pt"
     rows = read_jsonl(GENERATED / "eval" / f"{name}.jsonl")
     if not feat_path.exists():
@@ -185,6 +198,7 @@ for path in sorted((GENERATED / "eval").glob(f"attack_*_{domain}.jsonl")):
     rows, data = eval_set(path.stem)
     if not rows:
         continue  # attack applied to nothing
+    # only compare records where the attack kept the program / json behaviour the same
     keep = np.array([r["semantics_ok"] for r in rows])
     src = np.array([row_of[r["source_id"]] for r in rows])
     labels = np.array([int(r["watermarked"]) for r in rows])
@@ -215,6 +229,7 @@ if token_scores is not None:
     ent = main["features"][test][..., ENTROPY][m]
     green = main["features"][test][..., GREEN][m] > 0.5
     ts = token_scores[test][m]
+    # equal-count bins, since most code/json tokens have entropy near 0
     edges = torch.quantile(ent, torch.linspace(0, 1, 11))
     bins = []
     for lo, hi in zip(edges[:-1], edges[1:]):

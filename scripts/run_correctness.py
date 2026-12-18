@@ -1,5 +1,6 @@
-# pass@1 for code and schema validity for json, for every generated record
-#   python scripts/run_correctness.py --domains code json
+"""pass@1 for code and schema validity for json, for every generated record
+  python scripts/run_correctness.py --domains code json
+"""
 import argparse
 import os
 import sys
@@ -26,6 +27,7 @@ for domain in args.domains:
     records = load_generated(domain)
 
     def check(r):
+        """Pass/fail for one record (tests for code, schema validation for json)."""
         task = tasks[r["prompt_id"]]
         if domain == "code":
             outcome = check_code(r["prompt_id"], task, r["completion_text"])
@@ -37,6 +39,7 @@ for domain in args.domains:
         results = list(tqdm(pool.map(check, records), total=len(records), desc=domain))
     write_jsonl(RESULTS / f"correctness_{domain}.jsonl", results)
 
+    # attach the sweep settings so the summary can group by delta / gamma
     meta = pd.DataFrame([{k: r[k] for k in ("id", "domain", "prompt_id", "watermarked", "delta", "gamma")}
                          for r in records])
     frames.append(meta.merge(pd.DataFrame(results), on="id"))

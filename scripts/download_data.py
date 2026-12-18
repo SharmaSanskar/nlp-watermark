@@ -1,6 +1,7 @@
-# download the datasets into data/raw/ as jsonl
-#   python scripts/download_data.py
-#   python scripts/download_data.py --only c4
+"""download the datasets into data/raw/ as jsonl
+  python scripts/download_data.py
+  python scripts/download_data.py --only c4
+"""
 import argparse
 import json
 import sys
@@ -18,6 +19,7 @@ JSB_SUBSETS = [
 
 
 def write_jsonl(path, rows):
+    """Write rows (any iterable) to a jsonl file and return how many were written."""
     n = 0
     with path.open("w", encoding="utf-8") as f:
         for r in rows:
@@ -28,6 +30,7 @@ def write_jsonl(path, rows):
 
 
 def get_humaneval():
+    """HumanEval test set, keeping only the fields we use."""
     print("HumanEval")
     ds = load_dataset("openai/openai_humaneval", split="test")
     return write_jsonl(RAW / "humaneval.jsonl", (
@@ -37,6 +40,7 @@ def get_humaneval():
 
 
 def get_mbpp():
+    """All splits of sanitized MBPP in one file, with the split kept as a column."""
     print("MBPP (sanitized)")
     rows = []
     for split in ("train", "validation", "test", "prompt"):
@@ -51,17 +55,20 @@ def get_mbpp():
 
 
 def get_jsonschemabench():
+    """Schemas from the JSONSchemaBench subsets listed in JSB_SUBSETS."""
     print("JSONSchemaBench")
     rows = []
     for subset in JSB_SUBSETS:
         for split, ds in load_dataset(JSB_HF_ID, subset).items():
             for i, ex in enumerate(ds):
+                # some subsets have no unique_id, so make one from subset/split/position
                 rows.append({"schema_id": ex.get("unique_id") or f"{subset}_{split}_{i}",
                              "subset": subset, "split": split, "json_schema": ex["json_schema"]})
     return write_jsonl(RAW / "jsonschemabench.jsonl", rows)
 
 
 def get_c4(n_docs, prompt_words, min_words):
+    """First n_docs long enough C4 realnewslike docs, split into prompt and human continuation."""
     # streamed, so we never download all of C4. skip docs too short for prompt + continuation
     print(f"C4 realnewslike (streaming, {n_docs} docs)")
     ds = load_dataset("allenai/c4", "realnewslike", split="validation", streaming=True)
@@ -95,6 +102,7 @@ def main():
         "jsb": get_jsonschemabench,
         "c4": lambda: get_c4(args.c4_docs, args.c4_prompt_words, args.c4_min_words),
     }
+    # keep going if one dataset fails, report at the end
     failed = []
     for name, fn in jobs.items():
         if args.only and name != args.only:

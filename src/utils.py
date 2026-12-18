@@ -1,3 +1,4 @@
+"""Project paths plus small jsonl and config helpers."""
 import json
 from pathlib import Path
 
@@ -34,6 +35,6 @@ def load_config(name):
 
 
 def load_generated(domain):
-    # all shards of the sweep for one domain
+    """All shards of the sweep for one domain, sorted by record id."""
     rows = [r for p in sorted(GENERATED.glob(f"{domain}.shard*.jsonl")) for r in read_jsonl(p)]
     return sorted(rows, key=lambda r: r["id"])

@@ -45,3 +45,11 @@ def test_write_makes_md_and_csv(tmp_path, monkeypatch):
     md = (tmp_path / "t.md").read_text()
     assert "# title" in md and "1.235" in md and "| x |" in md
     assert (tmp_path / "t.csv").exists()
+
+
+def test_threshold_metrics_matches_hand_count():
+    neg_val = np.linspace(0, 1, 1001)  # threshold 0.99
+    labels = np.array([0, 0, 1, 1])
+    scores = np.array([0.5, 0.995, 0.98, 1.5])  # tp=1, fp=1, fn=1, tn=1
+    m = make_tables.threshold_metrics(labels, scores, neg_val)
+    assert m["accuracy"] == 0.5 and m["precision"] == 0.5 and m["recall"] == 0.5 and m["F1"] == 0.5

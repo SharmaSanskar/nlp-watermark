@@ -1,6 +1,7 @@
-# copies what demo.ipynb needs into demo/ so it runs without the big data / checkpoint folders
-#   python scripts/make_demo_assets.py
-# run after evaluate.py. examples are picked at random (seed 0) from the unseen-key test set
+"""copies what demo.ipynb needs into demo/ so it runs without the big data / checkpoint folders
+  python scripts/make_demo_assets.py
+run after evaluate.py. examples are picked at random (seed 0) from the unseen-key test set
+"""
 import json
 import random
 import shutil
@@ -22,6 +23,7 @@ rng = random.Random(0)
 
 
 def pick(data, records_by_id, idx):
+    """Records for the given feature rows, with the decoded tokens added for display."""
     rows = []
     for i in idx:
         r = dict(records_by_id[data["meta"][i]["id"]])
@@ -31,11 +33,13 @@ def pick(data, records_by_id, idx):
 
 
 def subset(data, idx):
+    """Feature dict restricted to rows idx."""
     return {"features": data["features"][idx].clone(), "mask": data["mask"][idx].clone(),
             "labels": data["labels"][idx].clone(), "meta": [data["meta"][i] for i in idx]}
 
 
 def cat(parts):
+    """Concatenate feature dicts."""
     return {"features": torch.cat([p["features"] for p in parts]), "mask": torch.cat([p["mask"] for p in parts]),
             "labels": torch.cat([p["labels"] for p in parts]), "meta": [m for p in parts for m in p["meta"]]}
 
@@ -50,6 +54,7 @@ for domain in ("code", "json", "prose"):
     meta = data["meta"]
     wm = [i for i in held if meta[i]["key"] == KEY and meta[i]["delta"] == DELTA
           and meta[i]["gamma"] == GAMMA and meta[i]["watermarked"]]
+    # two watermarked examples, each paired with the unwatermarked output for the same prompt and setting
     chosen = rng.sample(sorted(wm), 2)
     idx = []
     for i in chosen:
@@ -77,12 +82,14 @@ for domain in ("code", "json", "prose"):
     examples += [{**r, "domain": domain} for r in rows]
     shutil.copy(CHECKPOINTS / f"scorer_{domain}_transformer_full.pt", DEMO / "models" / f"scorer_{domain}.pt")
 
+    # tuned thresholds from evaluate.py so the demo gives the same decisions
     ev = json.loads((RESULTS / f"eval_{domain}.json").read_text(encoding="utf-8"))
     settings[domain] = {"sweet_entropy_threshold": ev["sweet_entropy_threshold"],
                         "entropy_weight_alpha": ev["entropy_weight_alpha"],
                         "thresholds_at_1fpr": {d: ev["thresholds_at_1fpr_val"][d]
                                                for d in ("kgw", "sweet", "entropy_weighted", "scorer_transformer")}}
 
+# write examples, settings and the tokenizer
 with open(DEMO / "examples.jsonl", "w", encoding="utf-8") as f:
     for r in examples:
         f.write(json.dumps(r) + "\n")

@@ -1,10 +1,11 @@
+"""Train/val/test splits by prompt, so no prompt shows up in two splits."""
 import random
 from collections import defaultdict
 
 
 def prompt_parts(prompt_ids, val_frac=0.15, test_frac=0.15, seed=0):
-    # prompt_id -> "train" / "val" / "test". The sweep uses this too, so it only
-    # generates held-out keys for test prompts.
+    """Map each prompt_id to "train", "val" or "test"."""
+    # the sweep uses this too, so it only generates held-out keys for test prompts
     prompts = sorted(set(prompt_ids))
     random.Random(seed).shuffle(prompts)
     n_test, n_val = round(len(prompts) * test_frac), round(len(prompts) * val_frac)
@@ -32,6 +33,7 @@ def make_splits(meta, train_keys, heldout_keys, val_frac=0.15, test_frac=0.15, s
 
 
 def check_splits(meta, splits, heldout_keys):
+    """Assert there is no prompt or key leakage between the splits."""
     prompts = {name: {meta[i]["prompt_id"] for i in idx} for name, idx in splits.items()}
     for a, b in [("train", "val"), ("train", "test"), ("val", "test"),
                  ("train", "test_heldout"), ("val", "test_heldout")]:

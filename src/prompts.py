@@ -1,3 +1,4 @@
+"""Prompt templates and loaders for the code, json and prose domains."""
 import json
 import random
 
@@ -34,7 +35,7 @@ def load_prompts(domain, cfg):
 
 
 def json_prompts(n_schemas, max_schema_chars, seed, **_):
-    # keep schemas that are short, valid, and don't use remote $refs, then take a fixed sample
+    """Fixed sample of JSONSchemaBench schemas that are short, valid and have no remote $refs."""
     usable = []
     for row in read_jsonl(RAW / "jsonschemabench.jsonl"):
         text = row["json_schema"]
@@ -49,5 +50,6 @@ def json_prompts(n_schemas, max_schema_chars, seed, **_):
             usable.append({"prompt_id": f"JSB/{row['subset']}/{row['schema_id']}",
                            "prompt_text": JSON_TEMPLATE.format(schema=text),
                            "task": {**row, "schema": schema}})
+    # sort first so the sample doesn't depend on file order
     usable.sort(key=lambda p: p["prompt_id"])
     return random.Random(seed).sample(usable, min(n_schemas, len(usable)))

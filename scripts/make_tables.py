@@ -1,6 +1,9 @@
-# tables for the report, from results/scores_*.npz and the results/*.json files
-#   python scripts/make_tables.py --domains code json prose
-# writes results/tables/*.md and *.csv. skips anything that's missing
+"""Tables for the report, from results/scores_*.npz and the results/*.json files.
+
+    python scripts/make_tables.py --domains code json prose
+
+Writes results/tables/*.md and *.csv. Skips anything that's missing.
+"""
 import argparse
 import json
 import sys
@@ -61,6 +64,19 @@ def tpr_fpr_at(labels, scores, neg_val, level):
     return float((scores[labels == 1] > t).mean()), float((scores[labels == 0] > t).mean())
 
 
+def threshold_metrics(labels, scores, neg_val, level=0.01):
+    """Accuracy, precision, recall and F1 at the validation threshold for one FPR level."""
+    pred = scores > threshold_at_fpr(neg_val, level)
+    tp = int((pred & (labels == 1)).sum())
+    fp = int((pred & (labels == 0)).sum())
+    fn = int((~pred & (labels == 1)).sum())
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {"accuracy": float((pred == (labels == 1)).mean()), "precision": precision,
+            "recall": recall, "F1": f1}
+
+
 def paired_bootstrap(labels, a, b, groups, n=1000, seed=0):
     # AUC(a) - AUC(b) on the same records, resampling whole prompts (outputs of one prompt
     # are not independent). returns diff, 95% CI, two-sided p
@@ -102,6 +118,29 @@ def main_table(domains):
     if rows:
         write(pd.DataFrame(rows), "main_metrics",
               "AUC and TPR at fixed FPR (thresholds picked on validation)")
+
+
+def threshold_table(domains):
+    # classification metrics once a detector is used as a yes/no test at 1% FPR.
+    # test sets are balanced (every watermarked output has its twin), so accuracy is meaningful
+    rows = []
+    for domain in domains:
+        z = load_npz(domain)
+        if z is None:
+            continue
+        y, split = z["main/labels"], z["main/split"]
+        val_neg = (split == "val") & (y == 0)
+        for d in detectors_in(z):
+            if d == "length_only":
+                continue
+            s = z[f"main/{d}"]
+            for part, name in (("test", "seen keys"), ("test_heldout", "unseen keys")):
+                m = split == part
+                rows.append({"domain": domain, "test set": name, "detector": NAMES[d],
+                             **threshold_metrics(y[m], s[m], s[val_neg])})
+    if rows:
+        write(pd.DataFrame(rows), "threshold_metrics",
+              "Accuracy, precision, recall and F1 at the 1% FPR threshold (picked on validation)")
 
 
 def significance_table(domains):
@@ -257,6 +296,7 @@ if __name__ == "__main__":
     ap.add_argument("--domains", nargs="+", default=["code", "json", "prose"])
     args = ap.parse_args()
     main_table(args.domains)
+    threshold_table(args.domains)
     significance_table(args.domains)
     strength_table(args.domains)
     length_table(args.domains)

@@ -1,7 +1,8 @@
-# everything after the sweep, in order. output goes to the screen and logs/run_all.log
-#   python scripts/run_all.py              (whole thing)
-#   python scripts/run_all.py --list       (show the steps)
-#   python scripts/run_all.py --from 12    (restart from step 12 after a failure)
+"""everything after the sweep, in order. output goes to the screen and logs/run_all.log
+  python scripts/run_all.py              (whole thing)
+  python scripts/run_all.py --list       (show the steps)
+  python scripts/run_all.py --from 12    (restart from step 12 after a failure)
+"""
 import argparse
 import os
 import subprocess
@@ -14,6 +15,7 @@ DOMAINS = ["code", "json", "prose"]
 
 
 def steps():
+    """Flat list of pipeline commands, one string per step."""
     s = [[f"check_sweep.py --domain {d} --show 2" for d in DOMAINS],
          ["run_correctness.py --domains code json"],
          [f"extract_features.py --domain {d}" for d in DOMAINS],
@@ -28,6 +30,7 @@ def steps():
 
 
 def eval_feature_cmds():
+    """extract_features commands for every eval set made by make_eval_sets."""
     cmds = []
     for d in DOMAINS:
         for f in sorted((ROOT / "data" / "generated" / "eval").glob(f"*_{d}.jsonl")):
@@ -36,10 +39,12 @@ def eval_feature_cmds():
 
 
 def run(cmd, log):
+    """Run one script, sending its output to both the screen and the log. Returns the exit code."""
     script, *rest = cmd if isinstance(cmd, list) else cmd.split()
     argv = [sys.executable, str(ROOT / "scripts" / script)] + rest
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # read1 so progress bars show up as they happen instead of after the step ends
     for chunk in iter(lambda: proc.stdout.read1(4096), b""):
         sys.stdout.buffer.write(chunk)
         sys.stdout.flush()
@@ -59,6 +64,7 @@ if args.list:
         print(f"{i:3d}  {c}")
     sys.exit()
 
+# run the steps in order, stop at the first one that fails
 (ROOT / "logs").mkdir(exist_ok=True)
 t_all = time.time()
 with open(ROOT / "logs" / "run_all.log", "ab") as log:
