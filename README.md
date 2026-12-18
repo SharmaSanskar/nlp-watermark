@@ -19,6 +19,18 @@ python scripts/download_data.py
 pytest
 ```
 
+## Demo
+
+`demo.ipynb` runs the detectors on a few saved test outputs (no training, no big downloads, about a
+minute on CPU). It uses the small files in `demo/` and the tables in `results/`.
+
+```bash
+pip install -r requirements.txt
+jupyter nbconvert --to notebook --execute demo.ipynb --output demo.ipynb   # or open it in VS Code / Jupyter
+```
+
+The last cell can watermark a new prompt with Qwen2.5-Coder-1.5B (set `RUN_LIVE = True`, ~3 GB download).
+
 ## Running
 
 ```bash
@@ -29,10 +41,12 @@ python scripts/run_correctness.py --domains code json
 python scripts/extract_features.py --domain code
 python scripts/train_encoder.py --domain code     # Approach 1 (also json, code+json, prose)
 python scripts/run_ablations.py --domain code     # Approach 2
-python scripts/make_eval_sets.py --domain code
+python scripts/make_eval_sets.py --domain code     # --only human to rebuild just the human set
 for f in data/generated/eval/*_code.jsonl; do python scripts/extract_features.py --domain code --input $f; done
 python scripts/evaluate.py --domain code          # run after all domains are trained (cross-domain)
 python scripts/make_figures.py --domains code json prose
+python scripts/make_tables.py                     # report tables in results/tables/
+python scripts/make_demo_assets.py                # files for demo.ipynb
 ```
 
 ## Layout

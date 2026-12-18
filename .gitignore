@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 logs/
+.ipynb_checkpoints/
 
 # data and model outputs (too big for git)
 data/raw/*
@@ -12,9 +13,13 @@ data/features/*
 !data/*/.gitkeep
 checkpoints/
 *.pt
+# small files the demo needs
+!demo/*.pt
+!demo/models/*.pt
 
 # notes / study material (ai_usage.md is part of the submission)
 docs/*
 !docs/ai_usage.md
+!docs/RESULTS_INDEX.md
 CLAUDE.md
 .claude/
