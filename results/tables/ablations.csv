@@ -1,0 +1,49 @@
+domain,variant,arch,features,params,val AUC
+code,full,transformer,"entropy, logprob, green, position, top5_mass, token_type",134305,0.8449780471040413
+code,full,mlp,"entropy, logprob, green, position, top5_mass, token_type",100513,0.8438042334722047
+code,no_green,transformer,"entropy, logprob, position, top5_mass, token_type",134241,0.7642163587650269
+code,no_green,mlp,"entropy, logprob, position, top5_mass, token_type",100449,0.7697723351428691
+code,no_entropy,transformer,"logprob, green, position, top5_mass, token_type",134241,0.8339132264444725
+code,no_entropy,mlp,"logprob, green, position, top5_mass, token_type",100449,0.841737154399697
+code,no_token_type,transformer,"entropy, logprob, green, position, top5_mass",133185,0.8615382457321606
+code,no_token_type,mlp,"entropy, logprob, green, position, top5_mass",99393,0.8465463114926567
+code,no_logprob,transformer,"entropy, green, position, top5_mass, token_type",134241,0.8028054819116552
+code,no_logprob,mlp,"entropy, green, position, top5_mass, token_type",100449,0.7987038673568152
+code,size d=64 L=2,transformer,all,134305,0.8443367139390369
+code,size d=64 L=3,transformer,all,184289,0.84215909887921
+code,size d=128 L=2,transformer,all,333537,0.8380709506375458
+code,size d=128 L=3,transformer,all,466017,0.8367153417778339
+code,size d=256 L=2,transformer,all,928609,0.8357502560002246
+code,size d=256 L=3,transformer,all,1324385,0.8210113762291517
+json,full,transformer,"entropy, logprob, green, position, top5_mass, token_type",466017,0.7454617283950618
+json,full,mlp,"entropy, logprob, green, position, top5_mass, token_type",266337,0.7457802469135804
+json,no_green,transformer,"entropy, logprob, position, top5_mass, token_type",465889,0.6461111111111111
+json,no_green,mlp,"entropy, logprob, position, top5_mass, token_type",266209,0.6395876543209877
+json,no_entropy,transformer,"logprob, green, position, top5_mass, token_type",465889,0.7330765432098765
+json,no_entropy,mlp,"logprob, green, position, top5_mass, token_type",266209,0.712279012345679
+json,no_token_type,transformer,"entropy, logprob, green, position, top5_mass",463873,0.7547654320987653
+json,no_token_type,mlp,"entropy, logprob, green, position, top5_mass",264193,0.7524296296296296
+json,no_logprob,transformer,"entropy, green, position, top5_mass, token_type",465889,0.7141407407407407
+json,no_logprob,mlp,"entropy, green, position, top5_mass, token_type",266209,0.7243111111111112
+json,size d=64 L=2,transformer,all,134305,0.7479209876543209
+json,size d=64 L=3,transformer,all,184289,0.741995061728395
+json,size d=128 L=2,transformer,all,333537,0.7406024691358025
+json,size d=128 L=3,transformer,all,466017,0.7498469135802469
+json,size d=256 L=2,transformer,all,928609,0.7436543209876543
+json,size d=256 L=3,transformer,all,1324385,0.7442666666666667
+prose,full,transformer,"entropy, logprob, green, position, top5_mass, token_type",184289,0.9788543209876543
+prose,full,mlp,"entropy, logprob, green, position, top5_mass, token_type",133601,0.9345075445816187
+prose,no_green,transformer,"entropy, logprob, position, top5_mass, token_type",184225,0.8366441700960219
+prose,no_green,mlp,"entropy, logprob, position, top5_mass, token_type",133537,0.8266052126200274
+prose,no_entropy,transformer,"logprob, green, position, top5_mass, token_type",184225,0.975765157750343
+prose,no_entropy,mlp,"logprob, green, position, top5_mass, token_type",133537,0.933280658436214
+prose,no_token_type,transformer,"entropy, logprob, green, position, top5_mass",183169,0.9792460905349794
+prose,no_token_type,mlp,"entropy, logprob, green, position, top5_mass",132481,0.9368406035665294
+prose,no_logprob,transformer,"entropy, green, position, top5_mass, token_type",184225,0.9672427983539095
+prose,no_logprob,mlp,"entropy, green, position, top5_mass, token_type",133537,0.9052334705075447
+prose,size d=64 L=2,transformer,all,134305,0.9755676268861455
+prose,size d=64 L=3,transformer,all,184289,0.9783506172839506
+prose,size d=128 L=2,transformer,all,333537,0.9746524005486968
+prose,size d=128 L=3,transformer,all,466017,0.9754030178326475
+prose,size d=256 L=2,transformer,all,928609,0.9776834019204389
+prose,size d=256 L=3,transformer,all,1324385,0.9707325102880658

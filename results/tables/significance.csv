@@ -1,0 +1,25 @@
+domain,test set,comparison,AUC difference,95% CI,p
+code,seen keys,Scorer (transformer) vs Entropy-weighted,0.021264430697583103,+0.007 to +0.035,0.004
+code,unseen keys,Scorer (transformer) vs Entropy-weighted,0.009281656356520562,-0.006 to +0.024,0.224
+code,seen keys,Scorer (transformer) vs SWEET,0.027432002132166233,+0.014 to +0.041,0.0
+code,unseen keys,Scorer (transformer) vs SWEET,0.015380002524933767,-0.002 to +0.032,0.084
+code,seen keys,Scorer (transformer) vs KGW,0.11202906479260466,+0.094 to +0.129,0.0
+code,unseen keys,Scorer (transformer) vs KGW,0.096056684762025,+0.072 to +0.119,0.0
+code,seen keys,Entropy-weighted vs KGW,0.09076463409502156,+0.076 to +0.104,0.0
+code,unseen keys,Entropy-weighted vs KGW,0.08677502840550444,+0.068 to +0.104,0.0
+json,seen keys,Scorer (transformer) vs Entropy-weighted,0.04269629629629634,+0.007 to +0.078,0.024
+json,unseen keys,Scorer (transformer) vs Entropy-weighted,-0.01247777777777792,-0.040 to +0.017,0.434
+json,seen keys,Scorer (transformer) vs SWEET,0.04154320987654325,+0.005 to +0.078,0.026
+json,unseen keys,Scorer (transformer) vs SWEET,0.028416666666666424,-0.007 to +0.064,0.122
+json,seen keys,Scorer (transformer) vs KGW,0.13598271604938272,+0.098 to +0.170,0.0
+json,unseen keys,Scorer (transformer) vs KGW,0.11901666666666655,+0.082 to +0.154,0.0
+json,seen keys,Entropy-weighted vs KGW,0.09328641975308638,+0.061 to +0.128,0.0
+json,unseen keys,Entropy-weighted vs KGW,0.13149444444444447,+0.098 to +0.162,0.0
+prose,seen keys,Scorer (transformer) vs Entropy-weighted,-0.0049097393689987445,-0.010 to +0.000,0.052
+prose,unseen keys,Scorer (transformer) vs Entropy-weighted,-0.009659259259259256,-0.018 to -0.002,0.01
+prose,seen keys,Scorer (transformer) vs SWEET,-0.0011248285322360552,-0.008 to +0.005,0.706
+prose,unseen keys,Scorer (transformer) vs SWEET,-0.008933333333333349,-0.019 to -0.000,0.036
+prose,seen keys,Scorer (transformer) vs KGW,0.00411083676268853,-0.002 to +0.010,0.186
+prose,unseen keys,Scorer (transformer) vs KGW,0.004120987654321118,-0.005 to +0.014,0.324
+prose,seen keys,Entropy-weighted vs KGW,0.009020576131687275,+0.004 to +0.014,0.0
+prose,unseen keys,Entropy-weighted vs KGW,0.013780246913580374,+0.008 to +0.020,0.0

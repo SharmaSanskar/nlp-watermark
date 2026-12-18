@@ -1,0 +1,54 @@
+{
+  "domain": "code+json",
+  "sanity": false,
+  "config": {
+    "models": {
+      "code": "microsoft/codebert-base",
+      "json": "microsoft/codebert-base",
+      "code+json": "microsoft/codebert-base",
+      "prose": "microsoft/deberta-v3-base"
+    },
+    "max_length": 512,
+    "lr": 2e-05,
+    "batch_size": 16,
+    "epochs": 3,
+    "warmup_frac": 0.1,
+    "patience": 1,
+    "max_train_examples": null,
+    "seed": 0
+  },
+  "splits": {
+    "train_keys": [
+      1,
+      2,
+      3
+    ],
+    "heldout_keys": [
+      4,
+      5
+    ],
+    "val_frac": 0.15,
+    "test_frac": 0.15,
+    "seed": 0
+  },
+  "history": [
+    {
+      "epoch": 0,
+      "train_loss": 0.6768685513775052,
+      "val_auc": 0.61482522420733,
+      "val_tpr_at_1fpr": 0.08627450980392157
+    },
+    {
+      "epoch": 1,
+      "train_loss": 0.648431784650284,
+      "val_auc": 0.6591066230413734,
+      "val_tpr_at_1fpr": 0.08683473389355742
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6206877548876241,
+      "val_auc": 0.6681722100604948,
+      "val_tpr_at_1fpr": 0.11820728291316526
+    }
+  ]
+}

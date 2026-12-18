@@ -1,0 +1,40 @@
+{
+  "note": "human_fpr on code from the run before the ```python fence was added to human code (2026-12-15)",
+  "human_fpr": {
+    "kgw": {
+      "human_fpr": 0.02359550561797753,
+      "model_unwm_test_fpr": 0.00749063670411985,
+      "n_human": 890
+    },
+    "sweet": {
+      "human_fpr": 0.015730337078651686,
+      "model_unwm_test_fpr": 0.009737827715355805,
+      "n_human": 890
+    },
+    "entropy_weighted": {
+      "human_fpr": 0.019101123595505618,
+      "model_unwm_test_fpr": 0.014232209737827715,
+      "n_human": 890
+    },
+    "encoder": {
+      "human_fpr": 0.0,
+      "model_unwm_test_fpr": 0.00599250936329588,
+      "n_human": 890
+    },
+    "encoder_pooled": {
+      "human_fpr": 0.0,
+      "model_unwm_test_fpr": 0.006741573033707865,
+      "n_human": 890
+    },
+    "scorer_transformer": {
+      "human_fpr": 0.9258426966292135,
+      "model_unwm_test_fpr": 0.012734082397003745,
+      "n_human": 890
+    },
+    "scorer_mlp": {
+      "human_fpr": 0.9157303370786517,
+      "model_unwm_test_fpr": 0.01348314606741573,
+      "n_human": 890
+    }
+  }
+}
