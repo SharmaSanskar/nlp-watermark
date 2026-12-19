@@ -15,7 +15,7 @@ The report is `report.pdf` (AI usage is in its AI Usage Declaration section).
 python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/download_data.py
+python scripts/download_data.py   # optional, data/raw is already in the zip
 pytest
 ```
 
