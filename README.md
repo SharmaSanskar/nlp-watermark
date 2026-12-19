@@ -7,7 +7,7 @@ for code (HumanEval, MBPP), JSON (JSONSchemaBench) and prose (C4) and compare de
 - Approach 1, Text Classifier: CodeBERT / DeBERTa fine-tuned on just the text, no key
 - Approach 2, Feature Scorer: small transformer over per-token features (entropy, green flag, token type, ...)
 
-The report is in `report/` (AI usage is in its AI Usage Declaration section).
+The report is `report.pdf` (AI usage is in its AI Usage Declaration section).
 
 ## Setup
 
