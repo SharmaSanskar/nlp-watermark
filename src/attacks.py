@@ -1,8 +1,4 @@
-"""Attacks that shouldn't change what the output does.
-
-make_eval_sets.py re-runs the tests / schema check afterwards to make sure.
-Attacks raise if they can't handle the input.
-"""
+"""attacks that shouldn't change what the code / json does (make_eval_sets.py checks this)"""
 import ast
 import builtins
 import io

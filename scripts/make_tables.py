@@ -1,8 +1,6 @@
-"""Tables for the report, from results/scores_*.npz and the results/*.json files.
-
-    python scripts/make_tables.py --domains code json prose
-
-Writes results/tables/*.md and *.csv. Skips anything that's missing.
+"""tables for the report, from results/scores_*.npz and results/*.json
+  python scripts/make_tables.py --domains code json prose
+writes results/tables/*.md and *.csv, skips whatever is missing
 """
 import argparse
 import json
@@ -65,7 +63,7 @@ def tpr_fpr_at(labels, scores, neg_val, level):
 
 
 def threshold_metrics(labels, scores, neg_val, level=0.01):
-    """Accuracy, precision, recall and F1 at the validation threshold for one FPR level."""
+    """acc, precision, recall, F1 at the val threshold"""
     pred = scores > threshold_at_fpr(neg_val, level)
     tp = int((pred & (labels == 1)).sum())
     fp = int((pred & (labels == 0)).sum())
@@ -121,8 +119,7 @@ def main_table(domains):
 
 
 def threshold_table(domains):
-    # classification metrics once a detector is used as a yes/no test at 1% FPR.
-    # test sets are balanced (every watermarked output has its twin), so accuracy is meaningful
+    # acc / precision / F1 at the 1% FPR threshold. test sets are balanced so accuracy is fine
     rows = []
     for domain in domains:
         z = load_npz(domain)

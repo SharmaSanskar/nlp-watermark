@@ -70,13 +70,11 @@ def train(domain, cfg, split_cfg, sanity=False):
 
     name = cfg["models"][domain]
     tokenizer = AutoTokenizer.from_pretrained(name)
-    # transformers 5 loads weights in the checkpoint's dtype; deberta-v3-base ships as float16,
-    # and AdamW on fp16 weights turns them all to NaN after one step. train in float32.
+    # deberta-v3 loads as fp16 and AdamW turns it into NaNs, so force fp32
     model = AutoModelForSequenceClassification.from_pretrained(
         name, num_labels=2, use_kernels=False, dtype=torch.float32).to(device)
     if device.type == "mps":
-        # a 16 x 512 batch needs ~12 GB without this, over the GPU limit on an 18 GB Mac.
-        # recomputes activations in the backward pass: same training, ~25% slower, ~4 GB
+        # otherwise a 16x512 batch doesnt fit on the mac (~12GB). a bit slower
         model.gradient_checkpointing_enable()
 
     def collate(batch):

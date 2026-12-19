@@ -1,8 +1,7 @@
-"""run every detector on the same test records and compute all the results
+"""run all detectors on the test sets and save the results
   python scripts/evaluate.py --domain code
-uses whatever checkpoints / eval sets exist and skips the rest.
-thresholds (1% FPR) are picked on validation and then used unchanged everywhere else.
-also saves every detector's score per record to results/scores_{domain}.npz (for make_tables.py)
+skips any checkpoint / eval set that's missing. 1% FPR thresholds come from val.
+also saves per-record scores to results/scores_{domain}.npz for make_tables.py
 """
 import argparse
 import json

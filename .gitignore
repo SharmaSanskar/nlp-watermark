@@ -17,9 +17,11 @@ checkpoints/
 !demo/*.pt
 !demo/models/*.pt
 
-# notes / study material (ai_usage.md is part of the submission)
-docs/*
-!docs/ai_usage.md
-!docs/RESULTS_INDEX.md
+# notes / study material
+docs/
 CLAUDE.md
 .claude/
+
+# locally installed agent skills
+.agents/
+skills-lock.json

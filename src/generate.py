@@ -101,8 +101,7 @@ def run_sweep(domain, cfg, shard=0, num_shards=1, limit=None):
     configs = [(delta, gamma, key, sample, wm)
                for (delta, gamma), key, sample, wm in itertools.product(
                    strengths(grid), grid["keys"], range(grid["samples"]), [True, False])]
-    # held-out keys are only ever used on test prompts, so skip them everywhere else.
-    # The split is computed from the full prompt list, same as make_splits does later.
+    # held-out keys are only needed for test prompts, skip them for the rest
     sp = cfg["splits"]
     part = prompt_parts([p["prompt_id"] for p in all_prompts], sp["val_frac"], sp["test_frac"], sp["seed"])
 

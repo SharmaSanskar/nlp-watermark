@@ -1,7 +1,4 @@
-"""Detection metrics: AUC, TPR at a fixed FPR and a bootstrap CI for AUC.
-
-labels: 1 = watermarked, higher score = more likely watermarked.
-"""
+"""AUC, TPR at fixed FPR, bootstrap CI. label 1 = watermarked, higher score = more watermarked"""
 import numpy as np
 from sklearn.metrics import roc_auc_score
 

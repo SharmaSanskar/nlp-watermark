@@ -22,5 +22,5 @@ args = ap.parse_args()
 cfg = load_config("sweep.yaml")
 if args.batch_size:
     cfg["batch_size"] = args.batch_size
-# shards split the prompts, so several jobs can run at once on the cluster
+# shards split the prompts so you can run a few at once
 run_sweep(args.domain, cfg, args.shard, args.num_shards, args.limit)

@@ -143,6 +143,9 @@ def figures(domain):
 
 # detectors shown in the score-based figures
 MAIN = ["kgw", "sweet", "entropy_weighted", "scorer_transformer", "encoder"]
+# names used in the report
+LABELS = {"kgw": "KGW", "sweet": "SWEET", "entropy_weighted": "Entropy-weighted z",
+          "scorer_transformer": "Feature Scorer", "encoder": "Text Classifier"}
 
 
 def score_figures(domain):
@@ -159,7 +162,7 @@ def score_figures(domain):
     fig, ax = plt.subplots(figsize=(6, 4.5))
     for d in dets:
         fpr, tpr, _ = roc_curve(y[m], z[f"main/{d}"][m])
-        ax.plot(fpr, tpr, label=f"{d} (AUC {roc_auc_score(y[m], z[f'main/{d}'][m]):.2f})")
+        ax.plot(fpr, tpr, label=f"{LABELS[d]} (AUC {roc_auc_score(y[m], z[f'main/{d}'][m]):.2f})")
     ax.plot([1e-3, 1], [1e-3, 1], "k:", lw=0.8)
     ax.axvline(0.01, color="gray", lw=0.8, ls="--")
     ax.set_xscale("log")
@@ -173,7 +176,7 @@ def score_figures(domain):
     groups = {}
     for d in dets:
         s = z[f"main/{d}"]
-        groups[d] = {f"{lvl:.1%} FPR": float((s[m & (y == 1)] > np.quantile(s[neg_val], 1 - lvl)).mean())
+        groups[LABELS[d]] = {f"{lvl:.1%} FPR": float((s[m & (y == 1)] > np.quantile(s[neg_val], 1 - lvl)).mean())
                      for lvl in (0.001, 0.01, 0.05)}
     fig, ax = plt.subplots(figsize=(7, 4))
     grouped_bars(ax, groups, list(next(iter(groups.values()))))
@@ -191,10 +194,31 @@ def score_figures(domain):
             # each watermarked output vs its twins at the same setting
             k = t & (z["main/gamma"] == 0.25) & (z["main/delta"] == dl)
             aucs.append(roc_auc_score(y[k], s[k]) if len(set(y[k].tolist())) == 2 else np.nan)
-        ax.plot(deltas, aucs, "o-", label=d)
+        ax.plot(deltas, aucs, "o-", label=LABELS[d])
     ax.set(xlabel="δ (γ = 0.25)", ylabel="AUC", ylim=(0.45, 1.01), title=f"AUC by watermark strength ({domain})")
     ax.legend(fontsize=8)
     save(fig, f"auc_by_delta_{domain}")
+
+
+def auc_bars(domains):
+    """AUC on unseen keys for the main detectors, one group of bars per domain."""
+    groups = {}
+    for domain in domains:
+        path = RESULTS / f"scores_{domain}.npz"
+        if not path.exists():
+            continue
+        z = np.load(path)
+        y, m = z["main/labels"], z["main/split"] == "test_heldout"
+        groups[domain] = {LABELS[d]: roc_auc_score(y[m], z[f"main/{d}"][m]) for d in MAIN if f"main/{d}" in z.files}
+    if not groups:
+        return
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    grouped_bars(ax, groups, [LABELS[d] for d in MAIN])
+    ax.set_xticks(ax.get_xticks(), list(groups), rotation=0, ha="center")
+    ax.axhline(0.5, color="gray", lw=0.8, ls=":")
+    ax.set(ylabel="AUC (unseen keys)", ylim=(0.4, 1.0), title="AUC per detector (0.5 = coin flip)")
+    ax.legend(fontsize=8, ncol=3, loc="upper left")
+    save(fig, "auc_bars")
 
 
 ap = argparse.ArgumentParser()
@@ -204,3 +228,4 @@ FIG.mkdir(parents=True, exist_ok=True)
 for domain in args.domains:
     figures(domain)
     score_figures(domain)
+auc_bars(args.domains)
