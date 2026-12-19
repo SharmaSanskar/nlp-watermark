@@ -62,5 +62,5 @@ src/splits.py       train/val/test split by prompt and key
 src/train_*.py      training for the two approaches
 src/detectors.py    all detectors, src/metrics.py for AUC / TPR
 src/attacks.py      code and JSON attacks
-scripts/            one script per step (scripts/slurm/ has optional Slurm job files, not used)
+scripts/            one script per pipeline step
 ```
